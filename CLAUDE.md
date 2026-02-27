@@ -65,5 +65,4 @@ Re-extract when Valve updates a map's radar.
 
 ## Documentation rule
 
-Any change to flags, CLI flags, data formats, or supported maps must be reflected in
-`go-cs-metrics/docs/cs2-pipeline-flow.md` if the change affects the broader pipeline.
+Any change to flags, data formats, or supported maps must be reflected in `README.md`.
