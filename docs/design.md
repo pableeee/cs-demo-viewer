@@ -133,7 +133,7 @@ World coordinate → radar pixel: `px = (world - pos_x) / scale * (canvasSize / 
 ### `PlayerInfo`
 
 ```json
-{ "id": "76561198034202275", "name": "s1mple" }
+{ "id": "76561198XXXXXXXXX", "name": "PlayerName" }
 ```
 
 Players are stored in a flat array. All other data references them by index.
