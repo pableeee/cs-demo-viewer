@@ -5,7 +5,7 @@ Usage:
     python3 extract_overviews.py [--game-dir <path>] [--out <dir>]
 
 Defaults:
-    game-dir: /mnt/c/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive
+    game-dir: <path to CS2 installation>/game/csgo
     out:      ../internal/maps/overviews/
 
 Run this when Valve updates a map's radar image. After running, rebuild the binary
@@ -37,7 +37,7 @@ PRO_MAPS = [
     "de_vertigo",
 ]
 
-DEFAULT_GAME_DIR = "/mnt/c/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive"
+DEFAULT_GAME_DIR = ""  # pass --game-dir or set CSGO_DIR env var
 DEFAULT_OUT_DIR  = Path(__file__).parent.parent / "internal" / "maps" / "overviews"
 
 
