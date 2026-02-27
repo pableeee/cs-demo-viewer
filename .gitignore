@@ -1,3 +1,8 @@
+# -------------------------------------------------------
+# Privacy rule: NO personal paths or local config
+# in this repo.
+# -------------------------------------------------------
+
 /demoview
 
 # Local Claude Code settings (may contain personal paths/credentials)
