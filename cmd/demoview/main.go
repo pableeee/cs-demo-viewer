@@ -39,7 +39,7 @@ func main() {
 	flag.Parse()
 
 	if *dir != "" {
-		// Bulk mode: process every .dem in the directory.
+		// Bulk mode: process every .dem and .csdem.gz in the directory.
 		entries, err := os.ReadDir(*dir)
 		if err != nil {
 			log.Fatalf("read dir: %v", err)
@@ -53,7 +53,10 @@ func main() {
 		}
 		ok, fail := 0, 0
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".dem") {
+			if e.IsDir() {
+				continue
+			}
+			if !strings.HasSuffix(e.Name(), ".dem") && !strings.HasSuffix(e.Name(), ".csdem.gz") {
 				continue
 			}
 			demoFile := filepath.Join(*dir, e.Name())
@@ -83,18 +86,25 @@ func main() {
 	}
 }
 
-// processDemoFile parses a demo and writes an HTML file.
+// processDemoFile parses a demo or .csdem.gz file and writes an HTML file.
 // In bulk mode the output filename is "<outDir>/<basename>_<mapname>.html".
 // In single mode outDir is ignored and the exact outputFile path is used instead.
 func processDemoFile(demoFile, outDir string, bulk bool) error {
-	f, err := os.Open(demoFile)
-	if err != nil {
-		return fmt.Errorf("open: %w", err)
-	}
-	defer f.Close()
-
 	log.Printf("parsing %s ...", demoFile)
-	d, err := demo.Parse(f)
+
+	var d *demo.DemoData
+	var err error
+	if strings.HasSuffix(demoFile, ".csdem.gz") {
+		d, err = demo.LoadUnified(demoFile)
+	} else {
+		var f *os.File
+		f, err = os.Open(demoFile)
+		if err != nil {
+			return fmt.Errorf("open: %w", err)
+		}
+		defer f.Close()
+		d, err = demo.Parse(f)
+	}
 	if err != nil {
 		return fmt.Errorf("parse: %w", err)
 	}
