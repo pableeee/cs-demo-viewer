@@ -216,6 +216,10 @@ func csdemToDemoData(m *csdemMatch) *DemoData {
 		if !ok {
 			continue
 		}
+		// Skip frames recorded during freeze time.
+		if fe := data.Rounds[ri].FreezeEnd; fe > 0 && f.Tick < fe {
+			continue
+		}
 		states := make([]PlayerState, 0, len(f.States))
 		for _, s := range f.States {
 			states = append(states, PlayerState{

@@ -84,7 +84,7 @@ func (ps PlayerState) MarshalJSON() ([]byte, error) {
 }
 
 // Kill is serialized as a compact JSON array:
-// [tick, atkIdx, vicIdx, weapon, headshot(0/1), atkX, atkY, vicX, vicY, assisterIdx, flashAssist(0/1), noScope(0/1), throughSmoke(0/1), attackerBlind(0/1)]
+// [tick, atkIdx, vicIdx, weapon, headshot(0/1), atkX, atkY, vicX, vicY, assisterIdx, flashAssist(0/1), noScope(0/1), throughSmoke(0/1), attackerBlind(0/1), wallbang(0/1)]
 // assisterIdx: -1 if no assist; flashAssist: 1 if the assist was via flashbang
 type Kill struct {
 	Tick          int
@@ -101,6 +101,7 @@ type Kill struct {
 	NoScope       bool
 	ThroughSmoke  bool
 	AttackerBlind bool
+	Wallbang      bool
 }
 
 func (k Kill) MarshalJSON() ([]byte, error) {
@@ -110,7 +111,7 @@ func (k Kill) MarshalJSON() ([]byte, error) {
 		}
 		return 0
 	}
-	return json.Marshal([]any{k.Tick, k.AtkIdx, k.VicIdx, k.Weapon, b(k.HS), k.AtkX, k.AtkY, k.VicX, k.VicY, k.AssisterIdx, b(k.FlashAssist), b(k.NoScope), b(k.ThroughSmoke), b(k.AttackerBlind)})
+	return json.Marshal([]any{k.Tick, k.AtkIdx, k.VicIdx, k.Weapon, b(k.HS), k.AtkX, k.AtkY, k.VicX, k.VicY, k.AssisterIdx, b(k.FlashAssist), b(k.NoScope), b(k.ThroughSmoke), b(k.AttackerBlind), b(k.Wallbang)})
 }
 
 // BombAction is serialized as a compact JSON array: [tick, action, x, y, site]
@@ -386,6 +387,7 @@ func Parse(r io.Reader) (*DemoData, error) {
 			NoScope:       e.NoScope,
 			ThroughSmoke:  e.ThroughSmoke,
 			AttackerBlind: e.AttackerBlind,
+			Wallbang:      e.IsWallBang(),
 		})
 		// Accumulate match stats.
 		if ai >= 0 && ai < len(data.Stats) {

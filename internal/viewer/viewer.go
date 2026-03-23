@@ -1,6 +1,8 @@
 package viewer
 
 import (
+	"bytes"
+	"compress/gzip"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -59,7 +61,17 @@ func Write(w io.Writer, d *demo.DemoData, meta maps.Meta, radarPNG []byte, radar
 		return fmt.Errorf("marshal viewer data: %w", err)
 	}
 
-	html := strings.Replace(templateHTML, "/*INJECT_DATA*/", string(jsonBytes), 1)
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err = gz.Write(jsonBytes); err != nil {
+		return fmt.Errorf("gzip viewer data: %w", err)
+	}
+	if err = gz.Close(); err != nil {
+		return fmt.Errorf("gzip close: %w", err)
+	}
+	b64 := base64.StdEncoding.EncodeToString(buf.Bytes())
+
+	html := strings.Replace(templateHTML, "/*INJECT_DATA*/", b64, 1)
 	_, err = io.WriteString(w, html)
 	return err
 }
