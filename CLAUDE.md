@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Generates a self-contained HTML round-replay viewer from a CS2 `.dem` file.
+Generates a self-contained HTML round-replay viewer from a CS2 `.dem` or `.csdem.gz` file.
 
 ## Build
 
@@ -15,7 +15,9 @@ go build -o demoview ./cmd/demoview/
 
 ```sh
 ./demoview match.dem                     # outputs match.html alongside the demo
+./demoview match.csdem.gz                # also accepts .csdem.gz (converted demos)
 ./demoview -o /path/to/output.html match.dem
+./demoview -o /path/to/output.html match.csdem.gz
 ```
 
 Flags must come **before** the positional argument (Go standard flag behavior).

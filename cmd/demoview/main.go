@@ -29,9 +29,9 @@ func uniqueOutPath(outDir, base string) string {
 
 func main() {
 	out := flag.String("o", "", "output file (single mode) or output directory (dir mode); default: alongside input")
-	dir := flag.String("dir", "", "process all .dem files in this directory")
+	dir := flag.String("dir", "", "process all .dem / .csdem.gz files in this directory")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: demoview [flags] <demo.dem>\n")
+		fmt.Fprintf(os.Stderr, "Usage: demoview [flags] <demo.dem|demo.csdem.gz>\n")
 		fmt.Fprintf(os.Stderr, "       demoview -dir <directory> [-o <outdir>]\n\n")
 		fmt.Fprintf(os.Stderr, "Generates a self-contained HTML round-replay viewer from a CS2 demo.\n\n")
 		flag.PrintDefaults()

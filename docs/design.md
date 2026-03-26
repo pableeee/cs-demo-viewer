@@ -2,14 +2,14 @@
 
 ## Overview
 
-`demoview` parses a CS2 `.dem` file and produces a single self-contained `.html`
+`demoview` parses a CS2 `.dem` or `.csdem.gz` file and produces a single self-contained `.html`
 file that replays each round on the map radar. The HTML file embeds all data and
 assets — no server or network requests are needed at view time.
 
 The pipeline has three stages:
 
 ```
-.dem file  →  parser.go (DemoData)  →  viewer.go (HTML)  →  template.html (JS renderer)
+.dem / .csdem.gz  →  parser.go (DemoData)  →  viewer.go (HTML)  →  template.html (JS renderer)
 ```
 
 ---

@@ -1,6 +1,6 @@
 # cs-demo-viewer
 
-Generates a **self-contained HTML round-replay viewer** from a CS2 `.dem` file.
+Generates a **self-contained HTML round-replay viewer** from a CS2 `.dem` or `.csdem.gz` file.
 Open the output in any modern browser — no server, no dependencies.
 
 ## Build
@@ -17,9 +17,11 @@ Requires Go 1.24+.
 ```sh
 # Output alongside the demo file (match.html)
 ./demoview match.dem
+./demoview match.csdem.gz
 
 # Specify output path
 ./demoview -o /tmp/replay.html match.dem
+./demoview -o /tmp/replay.html match.csdem.gz
 ```
 
 Flags must come **before** the positional argument (standard Go `flag` behavior).
