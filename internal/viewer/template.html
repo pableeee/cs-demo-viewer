@@ -394,9 +394,9 @@ function render() {
     // of the same type from the same player are in flight simultaneously.
     //
     // CS2 demos often record corrupt timestamps for early trajectory points (clamped to 0)
-    // while the entity persists ~5 s after detonation. After finding the correct detonation
-    // event we scale all trajectory tick-offsets from entity-lifetime to flight duration so
-    // the grenade dot reaches the actual landing position exactly at detonation time.
+    // and the projectile entity persists ~5 s after detonation. After finding the correct
+    // detonation event we trim post-landing trajectory points and pin the final waypoint to
+    // the exact detonation position so the grenade dot arrives there at detonation time.
     if (tr[TR_TYPE] === GT_HE || tr[TR_TYPE] === GT_FLASH) {
       let bestDet = null, bestDiff = Infinity;
       for (const g of (round.grenades || [])) {
@@ -408,10 +408,13 @@ function render() {
       if (bestDet) {
         landTick2 = bestDet[GR_ST];
         const flightTicks = landTick2 - tr[TR_ST];
-        const entityTicks = tr[TR_ET]  - tr[TR_ST];
-        if (entityTicks > 0 && flightTicks > 0 && flightTicks < entityTicks) {
-          const scale = flightTicks / entityTicks;
-          pts2 = pts2.map(pt => [Math.round(pt[TR_PT_T] * scale), pt[TR_PT_X], pt[TR_PT_Y]]);
+        if (flightTicks > 0) {
+          // Keep only pre-detonation trajectory points (preserves original arc timing),
+          // then pin the final waypoint to the exact detonation position and time.
+          // This handles corrupted early timestamps (clamped to 0 in CS2 demos) and
+          // post-detonation entity persistence without distorting well-timed trajectories.
+          const inFlight = pts2.filter(pt => pt[TR_PT_T] <= flightTicks);
+          pts2 = [...inFlight, [flightTicks, bestDet[GR_X], bestDet[GR_Y]]];
         }
       }
     }
