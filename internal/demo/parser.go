@@ -6,9 +6,10 @@ import (
 	"io"
 	"math"
 
-	demoinfocs "github.com/markus-wa/demoinfocs-golang/v4/pkg/demoinfocs"
-	common "github.com/markus-wa/demoinfocs-golang/v4/pkg/demoinfocs/common"
-	"github.com/markus-wa/demoinfocs-golang/v4/pkg/demoinfocs/events"
+	demoinfocs "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs"
+	common "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
+	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
+	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/msg"
 )
 
 func iround(f float64) int { return int(math.Round(f)) }
@@ -193,6 +194,12 @@ func Parse(r io.Reader) (*DemoData, error) {
 
 	data := &DemoData{}
 	pidx := make(map[uint64]int) // steamID64 → Players index
+
+	// v5 removed Parser.Header(); the map name arrives via CSVCMsg_ServerInfo.
+	var mapName string
+	p.RegisterNetMessageHandler(func(m *msg.CSVCMsg_ServerInfo) {
+		mapName = m.GetMapName()
+	})
 
 	var cur *Round
 	var inRound bool
@@ -600,7 +607,7 @@ func Parse(r io.Reader) (*DemoData, error) {
 		}
 		delete(pendingThrows, uid)
 		startTick := info.tick
-		traj := e.Projectile.Trajectory2
+		traj := e.Projectile.Trajectory
 		if len(traj) < 2 {
 			return
 		}
@@ -676,6 +683,6 @@ func Parse(r io.Reader) (*DemoData, error) {
 		}
 	}
 
-	data.MapName = p.Header().MapName
+	data.MapName = mapName
 	return data, nil
 }
