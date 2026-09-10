@@ -3,6 +3,8 @@
 Generates a **self-contained HTML round-replay viewer** from a CS2 `.dem` or `.csdem.gz` file.
 Open the output in any modern browser — no server, no dependencies.
 
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
 ## Build
 
 ```sh
@@ -142,7 +144,7 @@ A single `.html` file, typically 2–5 MB. Everything is embedded:
 
 ```
 cmd/demoview/main.go          CLI: flag parsing, file I/O
-internal/demo/parser.go       .dem → DemoData (uses demoinfocs-golang v4)
+internal/demo/parser.go       .dem → DemoData (uses demoinfocs-golang v5)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → HTML
 internal/viewer/template.html self-contained HTML/JS viewer
@@ -162,4 +164,4 @@ python3 scripts/extract_overviews.py
 
 | Package | Purpose |
 |---|---|
-| `github.com/markus-wa/demoinfocs-golang/v4` | CS2 demo parsing |
+| `github.com/markus-wa/demoinfocs-golang/v5` | CS2 demo parsing |

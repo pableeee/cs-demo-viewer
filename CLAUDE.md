@@ -38,7 +38,7 @@ The viewer's Upper/Lower toggle shows the appropriate level.
 
 ```
 cmd/demoview/main.go          entry point, flag parsing
-internal/demo/parser.go       demo → DemoData (demoinfocs-golang v4)
+internal/demo/parser.go       demo → DemoData (demoinfocs-golang v5)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → self-contained HTML
 internal/viewer/template.html HTML/JS viewer (injected with JSON data)
