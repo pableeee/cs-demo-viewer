@@ -62,6 +62,18 @@ Flags must come **before** the positional argument (standard Go `flag` behavior)
 | Double-click | Reset zoom and pan to default |
 | Hover over player dot | Show tooltip with player name and HP |
 
+### Drawing Overlay
+
+Freehand annotations drawn on top of the map (bottom-left toolbar). Strokes stay
+anchored to the map across zoom, pan and window resize. They are not saved.
+
+| Input | Action |
+|---|---|
+| **Draw** button / `D` key | Toggle draw mode (click + drag draws instead of panning) |
+| Color swatches | Pick stroke color (shown while draw mode is active) |
+| **Clear** button / `C` key | Remove all strokes |
+| `Esc` | Exit draw mode |
+
 ### Header Bar
 
 - **Map name** — top-left

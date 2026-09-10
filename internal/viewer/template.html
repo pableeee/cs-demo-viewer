@@ -48,6 +48,15 @@ canvas{display:block;cursor:crosshair}
 #level-btn{position:absolute;top:10px;left:10px;background:#21262d;border:1px solid #30363d;color:#e6edf3;padding:5px 10px;border-radius:4px;cursor:pointer;font-size:12px}
 #level-btn:hover{background:#30363d}
 #level-btn.lower{background:#2ea043;border-color:#2ea043}
+#draw-tools{position:absolute;bottom:10px;left:10px;display:flex;align-items:center;gap:6px;background:rgba(22,27,34,0.92);border:1px solid #30363d;border-radius:4px;padding:4px 6px;font-size:12px}
+#draw-tools button{background:#21262d;border:1px solid #30363d;color:#e6edf3;padding:4px 9px;border-radius:4px;cursor:pointer;font-size:12px}
+#draw-tools button:hover{background:#30363d}
+#draw-btn.active{background:#b08800;border-color:#d4a94e;color:#fff}
+.draw-sw{width:16px;height:16px;border-radius:50%;border:2px solid transparent;cursor:pointer;flex-shrink:0}
+.draw-sw.active{border-color:#fff}
+#draw-colors{display:none;gap:4px;align-items:center}
+#draw-tools.drawing #draw-colors{display:flex}
+canvas.drawing{cursor:cell}
 #tooltip{position:absolute;background:rgba(13,17,23,0.92);border:1px solid #30363d;border-radius:4px;padding:4px 8px;font-size:11px;pointer-events:none;display:none;white-space:nowrap;z-index:10}
 #controls{padding:8px 16px;background:#161b22;border-top:1px solid #30363d;display:flex;align-items:center;gap:10px;flex-shrink:0;min-height:46px}
 .round-nav{display:flex;align-items:center;gap:4px}
@@ -92,6 +101,17 @@ canvas{display:block;cursor:crosshair}
     <canvas id="canvas"></canvas>
     <div id="killfeed"></div>
     <div id="level-btn" style="display:none" onclick="toggleLevel()">Upper</div>
+    <div id="draw-tools">
+      <button id="draw-btn" onclick="toggleDraw()" title="Draw on the map (D)">&#9998; Draw</button>
+      <div id="draw-colors">
+        <div class="draw-sw active" style="background:#ffd700" onclick="setDrawColor('#ffd700',this)"></div>
+        <div class="draw-sw" style="background:#f85149" onclick="setDrawColor('#f85149',this)"></div>
+        <div class="draw-sw" style="background:#4fc3f7" onclick="setDrawColor('#4fc3f7',this)"></div>
+        <div class="draw-sw" style="background:#7ee787" onclick="setDrawColor('#7ee787',this)"></div>
+        <div class="draw-sw" style="background:#ffffff" onclick="setDrawColor('#ffffff',this)"></div>
+      </div>
+      <button onclick="clearDrawing()" title="Clear drawing (C)">Clear</button>
+    </div>
     <div id="tooltip"></div>
   </div>
   <div id="health-panel">
@@ -206,6 +226,10 @@ let mousePos = null;
 // Zoom / pan
 let zoom = 1, panX = 0, panY = 0;
 let dragging = false, dragStartX = 0, dragStartY = 0, dragPanX = 0, dragPanY = 0;
+// Freehand drawing overlay. Strokes are stored in normalized map coords (0..1 of the
+// unzoomed canvas) so they stay glued to the map across zoom, pan and resize.
+let drawMode = false, drawColor = '#ffd700';
+let strokes = [], curStroke = null;
 
 // ── Canvas ────────────────────────────────────────────────────────────────────
 const canvas  = document.getElementById('canvas');
@@ -336,7 +360,7 @@ function currentTick(round, fp) {
 }
 
 // ── Render ────────────────────────────────────────────────────────────────────
-function render() {
+function renderScene() {
   if (!radarReady) return;
   const sz = canvas.width;
   ctx.clearRect(0, 0, sz, sz);
@@ -714,6 +738,65 @@ function render() {
   document.getElementById('tick-lbl').textContent = rtEl.textContent;
   const prog = round.frames.length > 1 ? framePos / (round.frames.length - 1) : 0;
   document.getElementById('timeline').value = Math.round(prog * 1000);
+}
+
+function render() {
+  renderScene();
+  drawStrokes();
+}
+
+// ── Drawing overlay ───────────────────────────────────────────────────────────
+function n2c(nx, ny) {
+  const W = canvas.width;
+  return [(nx * W - W / 2) * zoom + W / 2 + panX, (ny * W - W / 2) * zoom + W / 2 + panY];
+}
+function c2n(cx, cy) {
+  const W = canvas.width;
+  return [((cx - W / 2 - panX) / zoom + W / 2) / W, ((cy - W / 2 - panY) / zoom + W / 2) / W];
+}
+function drawStrokes() {
+  if (!radarReady) return;
+  const all = curStroke ? strokes.concat([curStroke]) : strokes;
+  if (all.length === 0) return;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const st of all) {
+    if (st.pts.length === 0) continue;
+    ctx.strokeStyle = st.color;
+    ctx.lineWidth = Math.max(2, 3 * zoom * canvas.width / 1024);
+    ctx.beginPath();
+    const [x0, y0] = n2c(st.pts[0][0], st.pts[0][1]);
+    ctx.moveTo(x0, y0);
+    if (st.pts.length === 1) ctx.lineTo(x0 + 0.1, y0);
+    for (let i = 1; i < st.pts.length; i++) {
+      const [x, y] = n2c(st.pts[i][0], st.pts[i][1]);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function toggleDraw() {
+  drawMode = !drawMode;
+  document.getElementById('draw-btn').classList.toggle('active', drawMode);
+  document.getElementById('draw-tools').classList.toggle('drawing', drawMode);
+  canvas.classList.toggle('drawing', drawMode);
+  if (!drawMode && curStroke) { strokes.push(curStroke); curStroke = null; }
+  if (!drawMode) mousePos = null;
+  if (!playing) render();
+}
+function setDrawColor(c, el) {
+  drawColor = c;
+  document.querySelectorAll('.draw-sw').forEach(s => s.classList.toggle('active', s === el));
+}
+function clearDrawing() {
+  strokes = []; curStroke = null;
+  if (!playing) render();
+}
+function canvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return [(e.clientX - rect.left) * (canvas.width / rect.width),
+          (e.clientY - rect.top)  * (canvas.height / rect.height)];
 }
 
 // ── Kill feed ─────────────────────────────────────────────────────────────────
@@ -1152,6 +1235,12 @@ function toggleLevel() {
 function onMouseMove(e) {
   const rect = canvas.getBoundingClientRect();
   const scale = canvas.width / rect.width;
+  if (curStroke) {
+    const [cx, cy] = canvasPos(e);
+    curStroke.pts.push(c2n(cx, cy));
+    if (!playing) render();
+    return;
+  }
   if (dragging) {
     panX = dragPanX + (e.clientX - dragStartX) * scale;
     panY = dragPanY + (e.clientY - dragStartY) * scale;
@@ -1186,7 +1275,14 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 canvas.addEventListener('mousedown', e => {
-  if (e.button !== 0 || zoom <= 1) return;
+  if (e.button !== 0) return;
+  if (drawMode) {
+    const [cx, cy] = canvasPos(e);
+    curStroke = { color: drawColor, pts: [c2n(cx, cy)] };
+    if (!playing) render();
+    return;
+  }
+  if (zoom <= 1) return;
   dragging = true;
   dragStartX = e.clientX; dragStartY = e.clientY;
   dragPanX = panX; dragPanY = panY;
@@ -1194,6 +1290,7 @@ canvas.addEventListener('mousedown', e => {
 });
 
 document.addEventListener('mouseup', () => {
+  if (curStroke) { strokes.push(curStroke); curStroke = null; if (!playing) render(); }
   if (dragging) {
     dragging = false;
     canvas.style.cursor = zoom > 1 ? 'grab' : 'crosshair';
@@ -1201,12 +1298,14 @@ document.addEventListener('mouseup', () => {
 });
 
 canvas.addEventListener('dblclick', () => {
+  if (drawMode) return;
   zoom = 1; panX = 0; panY = 0;
   canvas.style.cursor = 'crosshair';
   render();
 });
 
 canvas.addEventListener('mouseleave', () => {
+  if (curStroke) { strokes.push(curStroke); curStroke = null; }
   mousePos = null;
   tooltip.style.display = 'none';
   if (dragging) { dragging = false; canvas.style.cursor = zoom > 1 ? 'grab' : 'crosshair'; }
@@ -1221,6 +1320,9 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space')      { e.preventDefault(); togglePlay(); }
   if (e.code === 'ArrowRight') { e.preventDefault(); changeRound(1); }
   if (e.code === 'ArrowLeft')  { e.preventDefault(); changeRound(-1); }
+  if (e.code === 'KeyD')       { toggleDraw(); }
+  if (e.code === 'KeyC')       { clearDrawing(); }
+  if (e.code === 'Escape' && drawMode) { toggleDraw(); }
 });
 </script>
 </body>
