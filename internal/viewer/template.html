@@ -58,7 +58,14 @@ canvas{display:block;cursor:crosshair}
 #draw-tools.drawing #draw-colors{display:flex}
 canvas.drawing{cursor:cell}
 #tooltip{position:absolute;background:rgba(13,17,23,0.92);border:1px solid #30363d;border-radius:4px;padding:4px 8px;font-size:11px;pointer-events:none;display:none;white-space:nowrap;z-index:10}
-#controls{padding:8px 16px;background:#161b22;border-top:1px solid #30363d;display:flex;align-items:center;gap:10px;flex-shrink:0;min-height:46px}
+#controls{padding:6px 16px 8px;background:#161b22;border-top:1px solid #30363d;display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+#controls-row{display:flex;align-items:center;gap:10px;min-height:32px}
+#round-strip{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.rnd-btn{width:24px;height:20px;border-radius:3px;border:1px solid #30363d;background:#21262d;color:#8b949e;font-size:10px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;padding:0}
+.rnd-btn:hover{background:#30363d;color:#e6edf3}
+.rnd-btn.ct{border-bottom:2px solid #4fc3f7}.rnd-btn.t{border-bottom:2px solid #ff9800}
+.rnd-btn.active{background:#1f6feb;border-color:#1f6feb;color:#fff}
+.rnd-half{width:1px;height:16px;background:#484f58;margin:0 3px;flex-shrink:0}
 .round-nav{display:flex;align-items:center;gap:4px}
 .nav-btn{background:#21262d;border:1px solid #30363d;color:#e6edf3;width:26px;height:26px;border-radius:4px;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center}
 .nav-btn:hover{background:#30363d}
@@ -126,6 +133,8 @@ canvas.drawing{cursor:cell}
   </div>
 </div>
 <div id="controls">
+  <div id="round-strip"></div>
+  <div id="controls-row">
   <div class="round-nav">
     <button class="nav-btn" onclick="changeRound(-1)">&#9664;</button>
     <span id="round-lbl">Round 1</span>
@@ -144,6 +153,7 @@ canvas.drawing{cursor:cell}
     <button class="spd-btn" onclick="setSpeed(8,this)">8×</button>
   </div>
   <span id="tick-lbl"></span>
+  </div>
 </div>
 
 <script>
@@ -265,6 +275,7 @@ let radarLowerReady = false;
     document.getElementById('level-btn').style.display = 'block';
   }
   updateRoundLabel();
+  buildRoundStrip();
   buildEventMarks(DEMO.rounds[roundIdx]);
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);
@@ -1186,8 +1197,9 @@ function updatePlayBtn() {
     playing ? '&#9646;&#9646; Pause' : '&#9654; Play';
 }
 
-function changeRound(delta) {
-  const next = roundIdx + delta;
+function changeRound(delta) { gotoRound(roundIdx + delta); }
+
+function gotoRound(next) {
   if (next < 0 || next >= DEMO.rounds.length) return;
   roundIdx  = next;
   framePos  = 0;
@@ -1196,8 +1208,34 @@ function changeRound(delta) {
   lastFeedSig = '';
   updatePlayBtn();
   updateRoundLabel();
+  updateRoundStrip();
   buildEventMarks(DEMO.rounds[roundIdx]);
   render();
+}
+
+function buildRoundStrip() {
+  const strip = document.getElementById('round-strip');
+  strip.innerHTML = '';
+  DEMO.rounds.forEach((r, i) => {
+    // Visual separator at the half-time swap (first round where the score resets after 12).
+    if (i > 0 && r.cts + r.ts === 12) {
+      const sep = document.createElement('div');
+      sep.className = 'rnd-half';
+      strip.appendChild(sep);
+    }
+    const b = document.createElement('button');
+    b.className = 'rnd-btn' + (r.w === 'CT' ? ' ct' : r.w === 'T' ? ' t' : '');
+    b.textContent = i + 1;
+    b.title = 'Round ' + (i + 1) + (r.w ? ' · ' + r.w + ' win' : '') +
+      ' · CT ' + r.cts + ' — T ' + r.ts;
+    b.onclick = () => gotoRound(i);
+    strip.appendChild(b);
+  });
+  updateRoundStrip();
+}
+
+function updateRoundStrip() {
+  document.querySelectorAll('.rnd-btn').forEach((b, i) => b.classList.toggle('active', i === roundIdx));
 }
 
 function updateRoundLabel() {

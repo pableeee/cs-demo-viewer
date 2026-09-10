@@ -48,6 +48,7 @@ Flags must come **before** the positional argument (standard Go `flag` behavior)
 |---|---|
 | **Play / Pause** button | Start or pause playback |
 | **◀ ▶** round buttons | Previous / next round |
+| **Round strip** (numbered buttons above the timeline) | Jump directly to any round; underline color shows the winning side, a divider marks half-time |
 | **Timeline scrubber** | Jump to any point in the round |
 | **0.5× 1× 2× 4× 8×** speed buttons | Change playback speed |
 | **Upper / Lower** button | Toggle radar level (multi-floor maps only) |
