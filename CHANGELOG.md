@@ -14,6 +14,8 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
   jumps straight to that round; the ◀ ▶ arrows still work. (2026-09-10)
 
 ### Changed
+- Upgraded `demoinfocs-golang` v5.2.0 → v5.3.0 to parse demos recorded from 2026-11-12
+  onward, which failed on v5.2.0 with `nextByte: insufficient buffer`. (2026-11-15)
 - Upgraded `demoinfocs-golang` v4 → v5.2.0 to parse demos from the July 2026 CS2 build
   (Animation Graph 2 networking), which panicked on v4 with
   `unable to find existing entity N`. Map name is now read from `CSVCMsg_ServerInfo`
