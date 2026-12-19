@@ -14,6 +14,9 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
   jumps straight to that round; the ◀ ▶ arrows still work. (2026-09-10)
 
 ### Changed
+- Player name labels on the map are now truncated by rendered width instead of character
+  count, so names made of very wide glyphs no longer stretch across the map. The hover
+  tooltip also has a maximum width. (2026-12-19)
 - Upgraded `demoinfocs-golang` v5.2.0 → v5.3.0 to parse demos recorded from 2026-11-12
   onward, which failed on v5.2.0 with `nextByte: insufficient buffer`. (2026-11-15)
 - Upgraded `demoinfocs-golang` v4 → v5.2.0 to parse demos from the July 2026 CS2 build

@@ -57,7 +57,7 @@ canvas{display:block;cursor:crosshair}
 #draw-colors{display:none;gap:4px;align-items:center}
 #draw-tools.drawing #draw-colors{display:flex}
 canvas.drawing{cursor:cell}
-#tooltip{position:absolute;background:rgba(13,17,23,0.92);border:1px solid #30363d;border-radius:4px;padding:4px 8px;font-size:11px;pointer-events:none;display:none;white-space:nowrap;z-index:10}
+#tooltip{max-width:260px;overflow:hidden;text-overflow:ellipsis;position:absolute;background:rgba(13,17,23,0.92);border:1px solid #30363d;border-radius:4px;padding:4px 8px;font-size:11px;pointer-events:none;display:none;white-space:nowrap;z-index:10}
 #controls{padding:6px 16px 8px;background:#161b22;border-top:1px solid #30363d;display:flex;flex-direction:column;gap:6px;flex-shrink:0}
 #controls-row{display:flex;align-items:center;gap:10px;min-height:32px}
 #round-strip{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
@@ -165,6 +165,26 @@ const DEMO_GZ = "/*INJECT_DATA*/";
 // flags bits: 0=dead, 1=T(vs CT), 2=bomb carrier, 3=has kevlar, 4=has helmet
 // utility bits: 0=smoke, 1=HE, 2-3=flash count (0-2), 4=molotov/incendiary, 5=decoy
 const PS_IDX=0, PS_FLAGS=1, PS_HP=2, PS_X=3, PS_Y=4, PS_Z=5, PS_YAW=6, PS_WEP=7, PS_UTIL=8, PS_MONEY=9;
+// Name labels are cut by rendered width, not by character count: some glyphs
+// (wide ligatures, full-width scripts) are many times wider than a Latin letter.
+// Expects ctx.font to be set already. Cached per name and font size.
+const LABEL_MAX_CHARS = 9, LABEL_MAX_EM = 5.5;
+const labelCache = new Map();
+function fitLabel(name, fontSize) {
+  const key = fontSize + '|' + name;
+  let out = labelCache.get(key);
+  if (out !== undefined) return out;
+  const maxW = fontSize * LABEL_MAX_EM;
+  let chars = Array.from(name);
+  let cut = chars.length > LABEL_MAX_CHARS;
+  if (cut) chars = chars.slice(0, LABEL_MAX_CHARS - 1);
+  while (chars.length > 1 && ctx.measureText(chars.join('') + (cut ? '\u2026' : '')).width > maxW) {
+    chars.pop(); cut = true;
+  }
+  out = chars.join('') + (cut ? '\u2026' : '');
+  labelCache.set(key, out);
+  return out;
+}
 function psTeam(ps)   { return (ps[PS_FLAGS] & 2) ? 'T' : 'CT'; }
 function psAlive(ps)  { return !(ps[PS_FLAGS] & 1); }
 function psBomb(ps)   { return !!(ps[PS_FLAGS] & 4); }
@@ -672,9 +692,9 @@ function renderScene() {
 
     // Name label
     const name = (DEMO.players[ps[PS_IDX]] || {}).name || '?';
-    const label = name.length > 9 ? name.slice(0, 8) + '\u2026' : name;
     const fontSize = Math.max(9, Math.round(10 * sc));
     ctx.font = `bold ${fontSize}px sans-serif`;
+    const label = fitLabel(name, fontSize);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#000';
