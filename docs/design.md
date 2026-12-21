@@ -28,12 +28,12 @@ for each relevant event type and drives them with a `ParseNextFrame()` loop.
 | `cur *Round` | Round being built; nil outside rounds |
 | `inRound bool` | True between RoundStart and RoundEnd |
 | `roundNum int` | Monotonically increasing round counter |
+| `roundsPlayed []int` | Parallel to `data.Rounds`: the game's count of rounds played when each stored round ended |
 | `freezeEndTick int` | Tick when buy/freeze time ended; no frames sampled before this |
 | `lastSampledTick int` | Last tick at which a frame was captured (deduplication guard) |
-| `ctScore, tScore int` | Running cumulative scores, incremented at RoundEnd |
 | `lastShot map[int]int` | playerIdx → last WeaponFire tick (shot deduplication) |
 | `roundVicDmg map[int]map[int]int` | attIdx → vicIdx → accumulated HP damage this round |
-| `pendingThrows map[int64]int` | grenade uniqueID → throw tick (for trajectory recording) |
+| `pendingThrows map[int64]throwInfo` | grenade uniqueID → throw tick, thrower, thrower's team and round (for trajectory recording) |
 | `bombX, bombY int` | Last known bomb world position |
 | `bombSite string` | Last known bomb site ("A", "B", or "") |
 
@@ -43,7 +43,7 @@ for each relevant event type and drives them with a `ParseNextFrame()` loop.
 |---|---|
 | `RoundStart` | Create new `cur`, reset per-round state |
 | `RoundFreezetimeEnd` | Set `freezeEndTick`, store in `cur.FreezeEnd` |
-| `RoundEnd` | Set winner, increment running score, capture final frame, append round if ≥5 frames |
+| `RoundEnd` | Set winner, mark the stored rounds this one replaces as `void`, capture final frame, drop repeated flashes, append round if ≥5 frames |
 | `Kill` | Append kill with per-round damage from `roundVicDmg`, update match stats |
 | `PlayerHurt` | Accumulate `roundVicDmg`, append to `cur.Dmg`, accumulate match DMG stat |
 | `BombPlantBegin` | Action 0: record player position as bomb position, site from event |
@@ -55,10 +55,10 @@ for each relevant event type and drives them with a `ParseNextFrame()` loop.
 | `BombPickup` | Action 6 |
 | `SmokeStart` | Fixed-duration grenade (type 4=CT, 5=T), `EndTick = tick + 1152` (~18 s) |
 | `HeExplode` | Instant grenade (type 2), `EndTick = 0` |
-| `FlashExplode` | Instant grenade (type 1), `EndTick = 0` |
-| `InfernoStart` | Fixed-duration grenade (type 3), `EndTick = tick + 448` (~7 s); position from `e.Inferno.Entity.Position()` |
-| `GrenadeProjectileThrow` | Record `pendingThrows[uid] = tick` |
-| `GrenadeProjectileDestroy` | Build `GrenadeTrail` from `Trajectory2`, subsample to ≤80 points |
+| `FlashExplode` | Instant grenade (type 1), `EndTick = 0`. Fires twice per flashbang; the repeat is dropped at `RoundEnd` |
+| `InfernoStart` | Fixed-duration grenade (type 3), `EndTick = tick + 448` (~7 s); position from `e.Inferno.Entity.Position()`, thrower from `e.Inferno.Thrower()` |
+| `GrenadeProjectileThrow` | Record `pendingThrows[uid]` |
+| `GrenadeProjectileDestroy` | Build `GrenadeTrail` from `Trajectory`, subsample to ≤80 points, store it in the round of the throw (the projectile can outlive that round) |
 | `WeaponFire` | Append `Shot` if > `SampleTicks` since last shot for this player |
 
 **Frame sampling loop:**
@@ -86,6 +86,35 @@ playback.
 Fix: `lastSampledTick` tracks the last tick at which a frame was captured.
 The condition `tick > lastSampledTick` prevents duplicate captures.
 `lastSampledTick` is reset to 0 at each `RoundStart`.
+
+### Clean-up shared by both inputs (`internal/demo/normalize.go`)
+
+Both `Parse` (`.dem`) and `LoadUnified` (`.csdem.gz`) finish with the same steps, so the
+viewer sees one meaning for the data whatever the input:
+
+- **Repeated flashes** (`dedupeFlashes`): each flashbang detonation is reported twice.
+  Within a round, a flash by the same thrower on the same tick at practically the same
+  spot as an earlier one is dropped.
+- **Teams, side swaps and score** (`normalizeScores`): the side of every player in every
+  round is the majority of the side bit over the round's frames. Players who share a side
+  form a team; each round then tells which team plays CT by majority vote of its players,
+  which gives `swap` for every real side swap (half-time, overtime, after a knife round).
+  The score is counted per team from the round winners and written to `cts` / `ts` for the
+  team playing each side. A leading round in which nobody holds anything but a knife is
+  flagged `knife` and not counted. Rounds with half the players or fewer (restarts, broken
+  recordings) neither vote on sides nor count, and are flagged `void`; so are the rounds the
+  caller already marked `void`.
+
+`.dem` only: when a backup is restored or the match is restarted, the game takes back rounds
+it had already counted and they are played again. At every `RoundEnd` with a winner the parser
+reads the game's count of rounds played; the rounds stored earlier with a count that is not
+lower are marked `void`, since the round that just ended replaces them. `.csdem.gz` does not
+carry that count, so there such rounds are still counted unless they have half the players or
+fewer.
+
+`.csdem.gz` only: the thrower stored with a molotov fire is unreliable, so
+`fixMolotovThrowers` takes it from the molotov trail that ends on the tick and at the place
+where the fire starts. The `.dem` parser reads the thrower from the fire itself.
 
 ### Stage 2: HTML Generation (`internal/viewer/viewer.go`)
 
@@ -154,6 +183,9 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
   "w":    "CT",
   "cts":  3,
   "ts":   1,
+  "swap": true,
+  "knife": true,
+  "void": true,
   "fe":   12288,
   "frames":   [ ... ],
   "kills":    [ ... ],
@@ -166,7 +198,15 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
 ```
 
 - `w`: winner `"CT"`, `"T"`, or `""` (draw / incomplete)
-- `cts`, `ts`: cumulative score at the **start** of this round (before this round's result)
+- `cts`, `ts`: rounds won at the **start** of this round (before this round's result) by the
+  team playing CT / T in this round. The score is counted per team and follows the teams across
+  side swaps. Knife rounds and `void` rounds are not counted; only the rounds present in the
+  file are.
+- `swap`: present and `true` when the teams changed sides between the previous round and this one
+- `knife`: present and `true` for a leading knife round
+- `void`: present and `true` for a round that is not part of the match result: half the players
+  or fewer (restart, broken recording) or, with `.dem` input, taken back by the game and played
+  again. The viewer neither numbers it nor shows its winner in the round strip
 - `fe`: freeze-end tick; used for round-elapsed-time display and frame sampling start
 
 ### `Frame`

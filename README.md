@@ -50,7 +50,7 @@ Flags must come **before** the positional argument (standard Go `flag` behavior)
 |---|---|
 | **Play / Pause** button | Start or pause playback |
 | **◀ ▶** round buttons | Previous / next round |
-| **Round strip** (numbered buttons above the timeline) | Jump directly to any round; underline color shows the winning side, a divider marks half-time |
+| **Round strip** (numbered buttons above the timeline) | Jump directly to any round; underline color shows the winning side, a divider marks every side swap (half-time, overtime, after a knife round); a knife round is labelled `K` and not numbered; a round that does not count (see **Score**) is labelled `–`, with no number and no underline |
 | **Timeline scrubber** | Jump to any point in the round |
 | **0.5× 1× 2× 4× 8×** speed buttons | Change playback speed |
 | **Upper / Lower** button | Toggle radar level (multi-floor maps only) |
@@ -82,7 +82,12 @@ anchored to the map across zoom, pan and window resize. They are not saved.
 - **Map name** — top-left
 - **Round label** — current round number, winning side, and round time (`M:SS` from freeze-end)
 - **Alive counter** — `CT 5 v T 5` (living players per side, updates live)
-- **Score** — `CT N — T N` cumulative score at the start of each round
+- **Score** — `CT N — T N` rounds won at the start of each round by the team playing each side.
+  The score follows the teams, so the two numbers trade places at every side swap. Knife rounds
+  are not counted, and neither are restarted rounds with half the players or fewer nor, with
+  `.dem` input, rounds the game took back and replayed (backup restore, match restart). The
+  round total in the top bar and in the round label leaves the same rounds out. A demo holding
+  only part of a match starts at 0 — 0.
 
 ### Map Overlays
 
@@ -145,6 +150,8 @@ A single `.html` file, typically 2–5 MB. Everything is embedded:
 ```
 cmd/demoview/main.go          CLI: flag parsing, file I/O
 internal/demo/parser.go       .dem → DemoData (uses demoinfocs-golang v5)
+internal/demo/unified_reader.go .csdem.gz → DemoData
+internal/demo/normalize.go    clean-up shared by both inputs (teams, side swaps, score, repeated flashes)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → HTML
 internal/viewer/template.html self-contained HTML/JS viewer

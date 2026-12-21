@@ -14,8 +14,8 @@ import (
 const unifiedMatchFileVersion = 1
 
 type csdemFile struct {
-	Version int        `json:"version"`
-	Tier    string     `json:"tier"`
+	Version int         `json:"version"`
+	Tier    string      `json:"tier"`
 	Match   *csdemMatch `json:"match"`
 }
 
@@ -37,11 +37,9 @@ type csdemPlayer struct {
 }
 
 type csdemRound struct {
-	Number        int    `json:"n"`
-	FreezeEndTick int    `json:"freeze_end_tick"`
-	CTScore       int    `json:"ct_score"`
-	TScore        int    `json:"t_score"`
-	Winner        int    `json:"winner"` // 2=T, 3=CT
+	Number        int `json:"n"`
+	FreezeEndTick int `json:"freeze_end_tick"`
+	Winner        int `json:"winner"` // 2=T, 3=CT
 }
 
 // csdemKill mirrors UnifiedKill — viewer uses positions and player indices.
@@ -65,8 +63,8 @@ type csdemKill struct {
 
 // csdemFrame holds one 16-tick position keyframe.
 type csdemFrame struct {
-	Tick   int              `json:"tick"`
-	Round  int              `json:"round"`
+	Tick   int                `json:"tick"`
+	Round  int                `json:"round"`
 	States []csdemPlayerState `json:"p"`
 }
 
@@ -202,10 +200,8 @@ func csdemToDemoData(m *csdemMatch) *DemoData {
 			winner = "T"
 		}
 		data.Rounds[i] = Round{
-			Num:      r.Number,
-			Winner:   winner,
-			CTScore:  r.CTScore,
-			TScore:   r.TScore,
+			Num:       r.Number,
+			Winner:    winner,
 			FreezeEnd: r.FreezeEndTick,
 		}
 	}
@@ -367,5 +363,49 @@ func csdemToDemoData(m *csdemMatch) *DemoData {
 	}
 	data.Rounds = filtered
 
+	for i := range data.Rounds {
+		fixMolotovThrowers(&data.Rounds[i])
+		data.Rounds[i].Grenades = dedupeFlashes(data.Rounds[i].Grenades)
+	}
+	// The stored scores are per side and taken after the round; recompute them.
+	normalizeScores(data)
+
 	return data
+}
+
+// molotovTrailDist is the largest distance, in world units, between the last
+// point of a molotov trail and the origin of the fire it started.
+const molotovTrailDist = 150
+
+// fixMolotovThrowers sets the thrower of each fire in a round to the thrower of
+// the molotov trail that ends when and where the fire starts. The thrower stored
+// with the fire is often missing or belongs to another molotov of the round,
+// while the one stored with the trail is reliable. A fire with no such trail
+// keeps its stored thrower.
+func fixMolotovThrowers(r *Round) {
+	used := make([]bool, len(r.Trails))
+	for gi := range r.Grenades {
+		g := &r.Grenades[gi]
+		if g.Type != 3 {
+			continue
+		}
+		best, bestD := -1, molotovTrailDist*molotovTrailDist+1
+		for ti, t := range r.Trails {
+			if used[ti] || t.Type != 3 || t.EndTick != g.StartTick || len(t.Points) == 0 {
+				continue
+			}
+			last := t.Points[len(t.Points)-1]
+			dx, dy := last[1]-g.X, last[2]-g.Y
+			if d := dx*dx + dy*dy; d < bestD {
+				best, bestD = ti, d
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		used[best] = true
+		if ti := r.Trails[best].ThrowerIdx; ti >= 0 {
+			g.ThrowerIdx = ti
+		}
+	}
 }

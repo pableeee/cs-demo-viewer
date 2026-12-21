@@ -26,6 +26,21 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 - Weapon-icon extraction tooling and a `Makefile` for the viewer assets. (2026-06-03)
 
 ### Fixed
+- **Side swaps and score** — the round strip divider now marks every real side swap
+  (half-time, each overtime swap, after a knife round) instead of guessing half-time from
+  the score, which was one round early for `.csdem.gz` input. The header score is now
+  counted per team and follows the teams when they swap sides; it used to count per side
+  and never swapped. Knife rounds are labelled `K`, not numbered and not counted. Rounds
+  that are not part of the result (restarts with half the players or fewer and, with `.dem`
+  input, rounds the game took back and replayed) are labelled `–`, not numbered and not
+  counted, and the round totals leave them out. Both inputs now give `cts` / `ts` the same
+  meaning, the rounds won by the team playing each side at the start of the round, and round
+  data gains `swap`, `knife` and `void`. (2026-12-21)
+- Every flashbang detonation was stored twice, so its burst was drawn twice. (2026-12-21)
+- Molotov / incendiary fires now carry their real thrower; it was often missing or
+  belonged to another molotov of the round. (2026-12-21)
+- Throw arcs were lost for grenades whose projectile outlives the round (smokes thrown
+  late in a round, last-second HE) with `.dem` input. (2026-12-21)
 - Grenade trajectory landing point for demos with corrupt CS2 timestamps. (2026-06-03)
 - HE / flash grenade trail rendering, and corrected `.csdem.gz` docs. (2026-03-26)
 - Freeze-time frame skip. (2026-03-23)

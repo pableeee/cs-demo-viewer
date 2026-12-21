@@ -290,7 +290,7 @@ let radarLowerReady = false;
   // ── Init ──────────────────────────────────────────────────────────────────────
   document.getElementById('map-name').textContent = DEMO.map;
   document.getElementById('hdr-info').textContent =
-    DEMO.rounds.length + ' rounds · ' + DEMO.players.length + ' players';
+    roundNumber(DEMO.rounds.length - 1) + ' rounds · ' + DEMO.players.length + ' players';
   if (DEMO.has_lower) {
     document.getElementById('level-btn').style.display = 'block';
   }
@@ -1233,20 +1233,39 @@ function gotoRound(next) {
   render();
 }
 
+// Display number of round i: knife rounds and void rounds (restarts, rounds replayed
+// later) are not counted (0 if there is no counted round so far).
+function roundNumber(i) {
+  let n = 0;
+  for (let j = 0; j <= i && j < DEMO.rounds.length; j++) {
+    if (!DEMO.rounds[j].knife && !DEMO.rounds[j].void) n++;
+  }
+  return n;
+}
+
+// Display name of round i.
+function roundName(i) {
+  const r = DEMO.rounds[i];
+  if (!r) return 'Round 0';
+  return r.knife ? 'Knife round' : r.void ? 'Round not counted' : 'Round ' + roundNumber(i);
+}
+
 function buildRoundStrip() {
   const strip = document.getElementById('round-strip');
   strip.innerHTML = '';
   DEMO.rounds.forEach((r, i) => {
-    // Visual separator at the half-time swap (first round where the score resets after 12).
-    if (i > 0 && r.cts + r.ts === 12) {
+    // Visual separator wherever the teams swap sides (half-time, overtime, after a knife round).
+    if (r.swap) {
       const sep = document.createElement('div');
       sep.className = 'rnd-half';
       strip.appendChild(sep);
     }
     const b = document.createElement('button');
-    b.className = 'rnd-btn' + (r.w === 'CT' ? ' ct' : r.w === 'T' ? ' t' : '');
-    b.textContent = i + 1;
-    b.title = 'Round ' + (i + 1) + (r.w ? ' · ' + r.w + ' win' : '') +
+    // A void round is neither numbered nor underlined: its result is not in the score.
+    const w = r.void ? '' : r.w;
+    b.className = 'rnd-btn' + (w === 'CT' ? ' ct' : w === 'T' ? ' t' : '');
+    b.textContent = r.knife ? 'K' : r.void ? '–' : roundNumber(i);
+    b.title = roundName(i) + (w ? ' · ' + w + ' win' : '') +
       ' · CT ' + r.cts + ' — T ' + r.ts;
     b.onclick = () => gotoRound(i);
     strip.appendChild(b);
@@ -1260,9 +1279,9 @@ function updateRoundStrip() {
 
 function updateRoundLabel() {
   const r = DEMO.rounds[roundIdx];
-  const suffix = r && r.w ? ' · ' + r.w : '';
-  document.getElementById('round-lbl').textContent =
-    'Round ' + (roundIdx + 1) + '/' + DEMO.rounds.length + suffix;
+  const suffix = r && r.w && !r.void ? ' · ' + r.w : '';
+  const total = r && (r.knife || r.void) ? '' : '/' + roundNumber(DEMO.rounds.length - 1);
+  document.getElementById('round-lbl').textContent = roundName(roundIdx) + total + suffix;
   document.getElementById('ct-score').textContent = 'CT ' + (r ? r.cts : 0);
   document.getElementById('t-score').textContent  = 'T '  + (r ? r.ts  : 0);
 }

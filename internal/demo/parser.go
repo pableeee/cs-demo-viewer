@@ -43,15 +43,18 @@ type PlayerStat struct {
 
 // Round contains all sampled frames and kills for one round.
 type Round struct {
-	Num       int          `json:"n"`
-	Winner    string       `json:"w"`              // "CT", "T", or ""
-	CTScore   int          `json:"cts"`             // CT score at START of this round
-	TScore    int          `json:"ts"`              // T score at START of this round
-	FreezeEnd int          `json:"fe"`              // tick when freeze time ended
-	Frames    []Frame      `json:"frames"`
-	Kills     []Kill       `json:"kills"`
-	Bomb      []BombAction `json:"bomb"`
-	Grenades  []Grenade    `json:"grenades"`
+	Num       int            `json:"n"`
+	Winner    string         `json:"w"`               // "CT", "T", or ""
+	CTScore   int            `json:"cts"`             // rounds won, at START of this round, by the team playing CT in it
+	TScore    int            `json:"ts"`              // rounds won, at START of this round, by the team playing T in it
+	Swap      bool           `json:"swap,omitempty"`  // the teams changed sides before this round
+	Knife     bool           `json:"knife,omitempty"` // knife round (not counted in the score)
+	Void      bool           `json:"void,omitempty"`  // not a real round: restart, broken recording or round replayed later (not counted in the score)
+	FreezeEnd int            `json:"fe"`              // tick when freeze time ended
+	Frames    []Frame        `json:"frames"`
+	Kills     []Kill         `json:"kills"`
+	Bomb      []BombAction   `json:"bomb"`
+	Grenades  []Grenade      `json:"grenades"`
 	Shots     []Shot         `json:"shots"`
 	Dmg       [][2]int       `json:"dmg,omitempty"`    // per-player damage: [playerIdx, healthDamage]
 	Trails    []GrenadeTrail `json:"trails,omitempty"` // grenade throw arcs
@@ -155,7 +158,6 @@ func (s Shot) MarshalJSON() ([]byte, error) {
 	return json.Marshal([2]int{s.Tick, s.PIdx})
 }
 
-
 // GrenadeTrail is the throw arc of a grenade, serialized as: [startTick, endTick, type, throwerIdx, [[tickOffset,x,y],...]]
 // tickOffset is the elapsed ticks from startTick at each sampled point.
 type GrenadeTrail struct {
@@ -186,7 +188,6 @@ func equipToGrenadeType(t common.EquipmentType) int {
 	return -1
 }
 
-
 // Parse reads a CS2 demo from r and returns the structured DemoData.
 func Parse(r io.Reader) (*DemoData, error) {
 	p := demoinfocs.NewParser(r)
@@ -204,13 +205,17 @@ func Parse(r io.Reader) (*DemoData, error) {
 	var cur *Round
 	var inRound bool
 	var roundNum int
-	var freezeEndTick int  // only sample frames after freeze ends
-	var lastSampledTick int // deduplicate frames caused by full-snapshot packets
-	var ctScore, tScore int
+	var roundsPlayed []int               // parallel to data.Rounds: the game's count of rounds played when each one ended
+	var freezeEndTick int                // only sample frames after freeze ends
+	var lastSampledTick int              // deduplicate frames caused by full-snapshot packets
 	lastShot := map[int]int{}            // playerIdx → last shot tick (dedup)
 	roundVicDmg := map[int]map[int]int{} // attIdx → vicIdx → accumulated hp-dmg this round
-	pendingThrows := map[int64]struct{ tick, throwerIdx int }{} // grenade uniqueID → throw info
-	lastMolotovThrowerIdx := -1          // thrower of the most recent molotov projectile (for InfernoStart)
+	// throwInfo is what is known about a grenade when it is thrown.
+	type throwInfo struct {
+		tick, throwerIdx, round int
+		team                    common.Team // thrower's team at that moment
+	}
+	pendingThrows := map[int64]throwInfo{} // grenade uniqueID → throw info
 	var bombX, bombY int
 	var bombSite string
 
@@ -308,14 +313,13 @@ func Parse(r io.Reader) (*DemoData, error) {
 			return
 		}
 		roundNum++
-		cur = &Round{Num: roundNum, CTScore: ctScore, TScore: tScore}
+		cur = &Round{Num: roundNum}
 		freezeEndTick = 0
 		lastSampledTick = 0
 		inRound = true
 		lastShot = map[int]int{}
 		roundVicDmg = map[int]map[int]int{}
-		pendingThrows = map[int64]struct{ tick, throwerIdx int }{}
-		lastMolotovThrowerIdx = -1
+		pendingThrows = map[int64]throwInfo{}
 	})
 
 	p.RegisterEventHandler(func(e events.RoundFreezetimeEnd) {
@@ -336,10 +340,14 @@ func Parse(r io.Reader) (*DemoData, error) {
 		case common.TeamTerrorists:
 			cur.Winner = "T"
 		}
-		if cur.Winner == "CT" {
-			ctScore++
-		} else if cur.Winner == "T" {
-			tScore++
+		// When a backup is restored or the match is restarted, the game takes back
+		// rounds it had already counted and its count of rounds played stops growing.
+		// The stored rounds it no longer counts are void: this round replaces them.
+		played := p.GameState().TotalRoundsPlayed()
+		if played > 0 && cur.Winner != "" {
+			for i := len(data.Rounds) - 1; i >= 0 && roundsPlayed[i] >= played; i-- {
+				data.Rounds[i].Void = true
+			}
 		}
 		// Capture a final frame at the round-end tick so the last kill flash renders.
 		tick := p.GameState().IngameTick()
@@ -356,7 +364,9 @@ func Parse(r io.Reader) (*DemoData, error) {
 					}
 				}
 			}
+			cur.Grenades = dedupeFlashes(cur.Grenades)
 			data.Rounds = append(data.Rounds, *cur)
+			roundsPlayed = append(roundsPlayed, played)
 		}
 		cur = nil
 		inRound = false
@@ -562,9 +572,8 @@ func Parse(r io.Reader) (*DemoData, error) {
 			Type:       3,
 			X:          iround(pos.X),
 			Y:          iround(pos.Y),
-			ThrowerIdx: lastMolotovThrowerIdx, // set by GrenadeProjectileDestroy just before
+			ThrowerIdx: getIdx(e.Inferno.Thrower()),
 		})
-		lastMolotovThrowerIdx = -1
 	})
 
 	// ── Grenade trajectory (throw arc) ──────────────────────────────────────
@@ -574,40 +583,51 @@ func Parse(r io.Reader) (*DemoData, error) {
 			return
 		}
 		pi := -1
+		team := common.TeamUnassigned
 		if e.Projectile.Thrower != nil {
 			pi = getIdx(e.Projectile.Thrower)
+			team = e.Projectile.Thrower.Team
 		}
-		pendingThrows[e.Projectile.UniqueID()] = struct{ tick, throwerIdx int }{p.GameState().IngameTick(), pi}
+		pendingThrows[e.Projectile.UniqueID()] = throwInfo{p.GameState().IngameTick(), pi, cur.Num, team}
 	})
 
-	p.RegisterEventHandler(func(e events.GrenadeProjectileDestroy) {
-		if cur == nil || e.Projectile == nil || e.Projectile.WeaponInstance == nil {
+	// storeTrail saves the throw arc of a projectile in the round it was thrown in.
+	storeTrail := func(proj *common.GrenadeProjectile) {
+		if proj == nil || proj.WeaponInstance == nil {
 			return
 		}
-		gt := equipToGrenadeType(e.Projectile.WeaponInstance.Type)
+		gt := equipToGrenadeType(proj.WeaponInstance.Type)
 		if gt < 0 {
 			return
 		}
-		// Team-coloured smokes
-		if gt == 0 && e.Projectile.Thrower != nil {
-			if e.Projectile.Thrower.Team == common.TeamCounterTerrorists {
-				gt = 4
-			} else if e.Projectile.Thrower.Team == common.TeamTerrorists {
-				gt = 5
-			}
-		}
-		// Track molotov thrower so InfernoStart (fired next) can pick it up.
-		if gt == 3 && e.Projectile.Thrower != nil {
-			lastMolotovThrowerIdx = getIdx(e.Projectile.Thrower)
-		}
-		uid := e.Projectile.UniqueID()
+		uid := proj.UniqueID()
 		info, ok := pendingThrows[uid]
 		if !ok {
 			return // no recorded throw, skip
 		}
 		delete(pendingThrows, uid)
+		// Team-coloured smokes. The team is the one at throw time: the teams may
+		// have swapped sides by the time the projectile is removed.
+		if gt == 0 {
+			if info.team == common.TeamCounterTerrorists {
+				gt = 4
+			} else if info.team == common.TeamTerrorists {
+				gt = 5
+			}
+		}
+		// A projectile can outlive its round: the smoke entity lives until the smoke
+		// fades, and an HE one for a few seconds after exploding. By then RoundEnd has
+		// already moved the round into data.Rounds, so pick the round by number.
+		var trails *[]GrenadeTrail
+		if cur != nil && cur.Num == info.round {
+			trails = &cur.Trails
+		} else if n := len(data.Rounds); n > 0 && data.Rounds[n-1].Num == info.round {
+			trails = &data.Rounds[n-1].Trails
+		} else {
+			return // the round of the throw was discarded
+		}
 		startTick := info.tick
-		traj := e.Projectile.Trajectory
+		traj := proj.Trajectory
 		if len(traj) < 2 {
 			return
 		}
@@ -634,13 +654,17 @@ func Parse(r io.Reader) (*DemoData, error) {
 		if points[len(points)-1][0] != lastOff {
 			points = append(points, [3]int{lastOff, iround(last.Position.X), iround(last.Position.Y)})
 		}
-		cur.Trails = append(cur.Trails, GrenadeTrail{
+		*trails = append(*trails, GrenadeTrail{
 			StartTick:  startTick,
 			EndTick:    p.GameState().IngameTick(),
 			Type:       gt,
 			ThrowerIdx: info.throwerIdx,
 			Points:     points,
 		})
+	}
+
+	p.RegisterEventHandler(func(e events.GrenadeProjectileDestroy) {
+		storeTrail(e.Projectile)
 	})
 
 	// ── Weapon fire (deduplicated per player per SampleTicks window) ─────────
@@ -683,6 +707,12 @@ func Parse(r io.Reader) (*DemoData, error) {
 		}
 	}
 
+	// Projectiles still alive when the demo ends were never destroyed.
+	for _, proj := range p.GameState().GrenadeProjectiles() {
+		storeTrail(proj)
+	}
+
 	data.MapName = mapName
+	normalizeScores(data)
 	return data, nil
 }
