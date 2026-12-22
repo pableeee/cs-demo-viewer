@@ -54,6 +54,7 @@ Flags must come **before** the positional argument (standard Go `flag` behavior)
 | **Timeline scrubber** | Jump to any point in the round |
 | **0.5× 1× 2× 4× 8×** speed buttons | Change playback speed |
 | **Upper / Lower** button | Toggle radar level (multi-floor maps only) |
+| **Stack** button / `S` key | Toggle stacked rounds mode (see **Stacked Rounds**) |
 | **Stats** button | Toggle the per-round stats panel |
 
 ### Mouse Controls (Map Canvas)
@@ -76,6 +77,50 @@ anchored to the map across zoom, pan and window resize. They are not saved.
 | Color swatches | Pick stroke color (shown while draw mode is active) |
 | **Clear** button / `C` key | Remove all strokes |
 | `Esc` | Exit draw mode |
+
+### Stacked Rounds
+
+Shows **one player on one side in every round at once**, on a shared clock that starts at
+each round's freeze end. It is meant for reviewing one match: where the player goes by
+default, which routes and timings repeat, and which utility is thrown from where.
+
+| Input | Action |
+|---|---|
+| **Stack** button / `S` key | Enter or leave the mode. The first time, the right panel asks for a player: click a player row and the mode opens for that player, on the side they are playing in the current round. Later it reopens the last player and side |
+| Player selector, **CT** / **T** buttons (right panel) | Change the player or the side; each button shows how many rounds the player has on that side |
+| **Play / Pause**, `Space`, speed buttons, timeline scrubber | Drive the shared clock; its length is the longest round shown |
+| **◀ ▶** buttons, `←` `→` keys | Step the clock 2 s back / forward |
+| **Round strip**, or a round in the right-panel list | Switch a round on or off; in the strip, rounds on the other side, knife rounds, rounds that do not count and rounds the player did not play are dimmed and inert |
+| Click a dot or a death mark on the map | Leave the mode and open that round at the same round time |
+| **Upper / Lower** button | Choose which level is drawn solid (multi-floor maps only) |
+| `Esc` | Leave the mode, or cancel picking a player (draw mode first, if it is active) |
+
+What the map shows:
+
+- One dot per round in the side color, labelled with the **round number**, with a short
+  fading tail (~3.5 s of path) and a facing line
+- The dot's outline is the round result for the player's team: **solid bright = won**,
+  **dashed = lost** (thin plain outline if the round has no winner)
+- When the player dies the dot disappears and a faint `✕` stays on the spot until the end
+  of the clock; when a round ends its dot disappears
+- The player's own grenades: the throw arc while in flight, then the smoke / fire circle or
+  the HE / flash burst, in the usual grenade colors but fainter so that repeated spots add
+  up. Other players' utility is not drawn
+- On multi-floor maps a dot on the level that is not shown is drawn hollow (dark, without
+  the side color) instead of being hidden; its round number and outline stay readable
+
+The right panel lists the player's rounds on the chosen side, each with the same dot as on
+the map, `won` / `lost` and its state at the current time: HP, `✕` and the time of death, or
+`survived`. Every time is read on the round clock, which counts down from 1:55 as in the
+normal view: the header timer shows the shared time and the round label the number of
+rounds shown. The alive counter, score, C4 timer, kill feed, timeline event marks, bomb and
+the other players are hidden. Drawing, zoom and pan work as usual.
+
+The mode opens at the round time that was on screen (at 1:55 if the player would be on the
+map in no round at that time). Switching rounds off does not move the clock, and changing
+the player or the side does not stop it. Leaving the mode with `Esc`, `S` or the **Stack**
+button returns to the round and moment that were on screen before. `Esc` and `S` also work
+right after clicking a button or dragging the timeline.
 
 ### Header Bar
 

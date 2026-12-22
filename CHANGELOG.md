@@ -5,6 +5,15 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **Stacked rounds mode** — one player on one side in every round at once, on a shared
+  clock that starts at each round's freeze end, to compare positions, routes, timings and
+  utility across a match. The `Stack` button / `S` asks for a player (click their row in
+  the right panel) and later reopens the last one; the right panel changes the player and
+  the side. Each round is a dot labelled with its round number; the outline shows the
+  result (solid = won, dashed = lost), a faint `✕` stays where the player died, and the
+  player's own grenades are drawn. The round strip and the round list switch rounds on and
+  off, clicking a dot opens that round in the normal view at the same round time, and
+  `Esc` leaves the mode. (2026-12-21)
 - **Drawing overlay** — freehand annotations on top of the map. `Draw` button or `D` toggles
   draw mode with five color swatches; `Clear` or `C` removes all strokes; `Esc` exits draw
   mode. Strokes are stored in normalized map coordinates so they stay anchored across

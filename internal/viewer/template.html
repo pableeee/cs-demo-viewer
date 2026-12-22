@@ -82,6 +82,35 @@ canvas.drawing{cursor:cell}
 .ev-mark{position:absolute;top:0;width:2px;height:100%;border-radius:1px;pointer-events:none;transform:translateX(-50%)}
 .hp-rnd-stats{font-size:10px;flex-shrink:0;display:flex;gap:5px;font-variant-numeric:tabular-nums}
 .hp-rnd-k{color:#7ee787;font-weight:600}.hp-rnd-d{color:#f85149}.hp-rnd-a{color:#8b949e}.hp-rnd-dmg{color:#d4a94e}
+/* Stacked rounds mode */
+.mode-btn{background:#21262d;border:1px solid #30363d;color:#8b949e;padding:3px 9px;border-radius:4px;cursor:pointer;font-size:11px}
+.mode-btn:hover{background:#30363d;color:#e6edf3}
+.mode-btn.active{background:#1f6feb;border-color:#1f6feb;color:#fff}
+.mode-btn:disabled{opacity:.35;cursor:default}
+body.stack-pick .hp-row{cursor:pointer}
+body.stack-pick .hp-row:hover{background:#1c2128}
+#stack-pick{display:none;color:#e6edf3;border-bottom:1px solid #30363d}
+body.stack-pick #stack-pick{display:block}
+#stack-panel{display:none;flex-direction:column;flex:1;min-height:0}
+body.stack #stack-panel{display:flex}
+body.stack .hp-side,body.stack #killfeed,body.stack #alive-ctr,body.stack #score,body.stack #c4-timer{display:none !important}
+.stk-hdr{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid #30363d;flex-shrink:0}
+#stack-player{flex:1;min-width:0;background:#21262d;border:1px solid #30363d;color:#e6edf3;border-radius:4px;font-size:11px;padding:3px 4px}
+.stk-side{display:flex;gap:3px;flex-shrink:0}
+#stack-list{flex:1;min-height:0;overflow-y:auto}
+.stk-row{display:flex;align-items:center;gap:8px;padding:3px 8px;border-bottom:1px solid #21262d;font-size:11px;cursor:pointer}
+.stk-row:hover{background:#1c2128}
+.stk-row.off{opacity:.35}
+.stk-sw{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#0d1117;flex-shrink:0;background-clip:padding-box;border:1px solid rgba(255,255,255,.4)}
+.stk-sw.won{border:2px solid #fff}
+.stk-sw.lost{border:2px dashed rgba(230,237,243,.85)}
+.stk-res{color:#8b949e}
+.stk-st{margin-left:auto;color:#8b949e;font-variant-numeric:tabular-nums}
+.stk-note{padding:6px 8px;font-size:10px;color:#6e7681;flex-shrink:0}
+.rnd-btn.stk-on{background:#30363d;color:#e6edf3}
+.rnd-btn.stk-off{opacity:.45}
+.rnd-btn.stk-na{opacity:.18;pointer-events:none}
+canvas.ghost-hover{cursor:pointer !important}
 </style>
 </head>
 <body>
@@ -122,6 +151,7 @@ canvas.drawing{cursor:cell}
     <div id="tooltip"></div>
   </div>
   <div id="health-panel">
+    <div id="stack-pick" class="stk-note">Click a player to stack their rounds.</div>
     <div class="hp-side" style="border-bottom:1px solid #30363d">
       <div class="hp-side-hdr" style="color:#4fc3f7"><svg class="hp-side-ico" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 1.5L17 5v5.5C17 15 13.5 18.5 10 19.5 6.5 18.5 3 15 3 10.5V5z" fill="currentColor"/><circle cx="10" cy="8.5" r="2" fill="rgba(0,20,40,0.5)"/><path d="M6.5 14C6.5 11.8 8.1 10 10 10s3.5 1.8 3.5 4" fill="rgba(0,20,40,0.5)"/></svg>CT</div>
       <div id="hp-ct"></div>
@@ -129,6 +159,16 @@ canvas.drawing{cursor:cell}
     <div class="hp-side">
       <div class="hp-side-hdr" style="color:#ff9800"><svg class="hp-side-ico" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 1.5C5.3 1.5 1.5 5 1.5 9.5c0 2.8 1.5 5.3 3.8 6.8V18h9.4v-1.7C17 14.8 18.5 12.3 18.5 9.5c0-4.5-3.8-8-8.5-8z" fill="currentColor"/><ellipse cx="7.5" cy="9" rx="1.8" ry="1.8" fill="rgba(0,0,0,0.5)"/><ellipse cx="12.5" cy="9" rx="1.8" ry="1.8" fill="rgba(0,0,0,0.5)"/><rect x="6.5" y="15" width="1.5" height="2" rx="0.3" fill="rgba(0,0,0,0.4)"/><rect x="9.2" y="15" width="1.5" height="2" rx="0.3" fill="rgba(0,0,0,0.4)"/><rect x="11.9" y="15" width="1.5" height="2" rx="0.3" fill="rgba(0,0,0,0.4)"/></svg>T</div>
       <div id="hp-t"></div>
+    </div>
+    <div id="stack-panel">
+      <div class="stk-hdr">
+        <select id="stack-player" title="Player" onchange="setStackPlayer(+this.value);this.blur()"></select>
+        <div class="stk-side">
+          <button id="stk-ct" class="mode-btn" onclick="setStackSide('CT');this.blur()">CT</button>
+          <button id="stk-t" class="mode-btn" onclick="setStackSide('T');this.blur()">T</button>
+        </div>
+      </div>
+      <div id="stack-list"></div>
     </div>
   </div>
 </div>
@@ -152,6 +192,7 @@ canvas.drawing{cursor:cell}
     <button class="spd-btn" onclick="setSpeed(4,this)">4×</button>
     <button class="spd-btn" onclick="setSpeed(8,this)">8×</button>
   </div>
+  <button id="stack-btn" class="mode-btn" onclick="toggleStack();this.blur()" title="Stack one player's rounds on one clock (S)">Stack</button>
   <span id="tick-lbl"></span>
   </div>
 </div>
@@ -260,6 +301,27 @@ let dragging = false, dragStartX = 0, dragStartY = 0, dragPanX = 0, dragPanY = 0
 // unzoomed canvas) so they stay glued to the map across zoom, pan and resize.
 let drawMode = false, drawColor = '#ffd700';
 let strokes = [], curStroke = null;
+// Stacked rounds mode: one player on one side, every such round drawn at once on a shared
+// clock that counts ticks from each round's freeze end.
+const STACK_TPS        = 64;   // clock ticks per second (the tick rate the round timer assumes)
+const STACK_TAIL_TICKS = 224;  // path kept behind each ghost (3.5 s)
+const STACK_GAP_TICKS  = 64;   // a longer hole in a player's samples is held, not interpolated
+const STACK_SEEK_TICKS = 128;  // ◀ ▶ step (2 s)
+const STACK_NADE_R     = 150;  // max world distance from a throw's resting point to its effect
+const stack = {
+  on: false, pidx: -1, side: 'CT',
+  pick: false,     // Stack was pressed with no player yet: the next click on a player row enters
+  all: [],         // the player's tracks on both sides, one per round, in round order
+  tracks: [],      // the tracks on the chosen side
+  off: new Set(),  // round indexes switched off in the round strip
+  // Clock (float ticks since freeze end) and its length (longest round shown). t can be past
+  // len after rounds are switched off, so that it comes back when they are switched on again:
+  // read it through stackT().
+  t: 0, len: 0,
+  hits: [],        // ghosts and death marks of the last frame, for hover and click
+  stateEls: [],    // state cell of each row of the round list, parallel to tracks
+  down: null,      // last mousedown position, to tell a click from a pan
+};
 
 // ── Canvas ────────────────────────────────────────────────────────────────────
 const canvas  = document.getElementById('canvas');
@@ -771,8 +833,517 @@ function renderScene() {
   document.getElementById('timeline').value = Math.round(prog * 1000);
 }
 
+// ── Stacked rounds mode ───────────────────────────────────────────────────────
+// Clock time as the round timer shows it (counting down from 1:55), the only time format
+// used in the mode.
+function stackClock(t) {
+  const rem = Math.max(0, 115 - Math.floor(t / STACK_TPS));
+  return Math.floor(rem / 60) + ':' + String(rem % 60).padStart(2, '0');
+}
+
+// The clock position to show: stack.t, held inside the rounds shown.
+function stackT() { return Math.max(0, Math.min(stack.len, stack.t)); }
+
+// Track of one player in one round, with every time relative to the round's freeze end.
+// null when the round does not count (knife, void) or the player is never alive in it.
+function stackBuildTrack(ri, pidx) {
+  const round = DEMO.rounds[ri];
+  if (round.knife || round.void || round.frames.length === 0) return null;
+  const base = round.fe || round.frames[0].tick;
+  const endT = round.frames[round.frames.length - 1].tick - base;
+  const s = [];  // alive samples [t, x, y, z, yaw, hp]
+  let seen = 0, asT = 0, firstDead = Infinity;
+  for (const f of round.frames) {
+    const ps = f.p.find(p => p[PS_IDX] === pidx);
+    if (!ps) continue;
+    seen++;
+    if (psTeam(ps) === 'T') asT++;
+    const t = f.tick - base;
+    if (psAlive(ps)) s.push([t, ps[PS_X], ps[PS_Y], ps[PS_Z], ps[PS_YAW], ps[PS_HP]]);
+    else if (t < firstDead) firstDead = t;
+  }
+  if (s.length === 0) return null;
+  const side = asT * 2 > seen ? 'T' : 'CT';
+
+  // Death: the kill event has the exact tick and spot (the dead flag shows up to one sample
+  // later and the body can slide). Only a kill event inside the round's frames counts, the
+  // last one if there are several: a round can carry one dated before its freeze end or
+  // after its last frame, and the player is alive in every frame of such a round. A death
+  // with no kill event (bomb, fall) and a kill event that contradicts the samples fall back
+  // to the first dead sample.
+  let deathT = firstDead, spot = null, k = null;
+  for (const c of round.kills || []) {
+    const kt = c[K_TICK] - base;
+    if (c[K_VIC] === pidx && kt >= 0 && kt <= endT) k = c;
+  }
+  if (k && k[K_TICK] - base >= s[s.length - 1][0] - 16) {
+    deathT = k[K_TICK] - base;
+    spot = [k[K_VX], k[K_VY]];
+  }
+  let dx = 0, dy = 0, dz = 0;
+  if (deathT < Infinity) {
+    let n = s.length;
+    while (n > 1 && s[n - 1][0] >= deathT) n--;
+    s.length = n;
+    const last = s[n - 1];
+    [dx, dy] = spot || [last[1], last[2]];
+    dz = last[3];
+    // Closing sample, so the ghost walks up to the death spot.
+    if (last[0] < deathT) s.push([deathT, dx, dy, dz, last[4], last[5]]);
+  }
+  return {
+    ri, num: roundNumber(ri), side, base, endT, s, deathT, dx, dy, dz,
+    won: round.w ? round.w === side : null,
+    nades: stackBuildNades(round, pidx, base),
+  };
+}
+
+// The player's throws in a round: the arc, and the effect it produced if there is one.
+// The trail's thrower is reliable; the effect is paired by kind, time and place.
+function stackBuildNades(round, pidx, base) {
+  const out = [], used = new Set(), effects = round.grenades || [];
+  const trails = (round.trails || [])
+    .filter(tr => tr[TR_THROWER] === pidx && tr[TR_PTS] && tr[TR_PTS].length >= 2)
+    .sort((a, b) => a[TR_ST] - b[TR_ST]);
+  for (const tr of trails) {
+    let pts = tr[TR_PTS];
+    const kind = NADE_TR_CAT[tr[TR_TYPE]];
+    // Resting point: last trajectory point with significant displacement.
+    let landIdx = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const ddx = pts[i][TR_PT_X] - pts[i-1][TR_PT_X];
+      const ddy = pts[i][TR_PT_Y] - pts[i-1][TR_PT_Y];
+      if (ddx*ddx + ddy*ddy >= 9) landIdx = i;
+    }
+    const land = pts[landIdx];
+    // Effect of the same kind that starts while the projectile exists, nearest to the
+    // resting point. A molotov that burns out in the air has none.
+    let g = null, gi = -1, best = STACK_NADE_R * STACK_NADE_R;
+    effects.forEach((c, i) => {
+      if (used.has(i) || NADE_TR_CAT[c[GR_TYPE]] !== kind) return;
+      if (c[GR_ST] < tr[TR_ST] || c[GR_ST] > tr[TR_ET] + 16) return;
+      const ex = c[GR_X] - land[TR_PT_X], ey = c[GR_Y] - land[TR_PT_Y];
+      const d = ex*ex + ey*ey;
+      if (d <= best) { best = d; g = c; gi = i; }
+    });
+    let flight = land[TR_PT_T], eff = null;
+    if (g) {
+      used.add(gi);
+      // The flight ends where and when the effect starts: drop what the projectile entity
+      // did afterwards and pin the last waypoint to the effect.
+      flight = Math.max(1, g[GR_ST] - tr[TR_ST]);
+      pts = [...pts.filter(pt => pt[TR_PT_T] <= flight), [flight, g[GR_X], g[GR_Y]]];
+      const st = g[GR_ST] - base;
+      const lasting = (kind === 'smoke' || kind === 'molotov') && g[GR_ET] > g[GR_ST];
+      eff = { kind, type: g[GR_TYPE], x: g[GR_X], y: g[GR_Y], st,
+              et: lasting ? g[GR_ET] - base : st + GREN_FADE_TICKS };
+    }
+    const st = tr[TR_ST] - base;
+    out.push({ type: tr[TR_TYPE], st, land: st + flight, pts, eff });
+  }
+  return out;
+}
+
+// State of a track at clock time t as a sample [t, x, y, z, yaw, hp], or null when the
+// player is dead, the round is over or the player has no samples around t (not connected).
+// Interpolates by tick: samples are not evenly spaced and a round's first sample is not at
+// its freeze end.
+function stackSample(tr, t) {
+  if (t > tr.endT || t >= tr.deathT) return null;
+  const s = tr.s;
+  let lo = 0, hi = s.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (s[mid][0] <= t) lo = mid; else hi = mid - 1;
+  }
+  const a = s[lo], b = s[lo + 1];
+  // Outside the samples the nearest one is held, but not for longer than a gap.
+  if (t < a[0] || !b) return Math.abs(t - a[0]) > STACK_GAP_TICKS ? null : a;
+  if (t === a[0] || b[0] - a[0] > STACK_GAP_TICKS) return a;
+  const f = (t - a[0]) / (b[0] - a[0]);
+  const turn = ((b[4] - a[4] + 540) % 360) - 180;  // shortest arc
+  return [t, lerp(a[1], b[1], f), lerp(a[2], b[2], f), lerp(a[3], b[3], f), a[4] + turn * f, b[5]];
+}
+
+// Inverse of currentTick(): the frame position of a tick.
+function framePosAtTick(round, tick) {
+  const fr = round.frames;
+  let i = 0;
+  while (i < fr.length - 2 && fr[i + 1].tick <= tick) i++;
+  if (!fr[i + 1] || fr[i + 1].tick <= fr[i].tick) return i;
+  return i + Math.max(0, Math.min(1, (tick - fr[i].tick) / (fr[i + 1].tick - fr[i].tick)));
+}
+
+function stackShown() { return stack.tracks.filter(tr => !stack.off.has(tr.ri)); }
+
+// Recompute everything that depends on the set of rounds shown.
+function stackRefresh() {
+  stack.len = Math.max(0, ...stackShown().map(tr => tr.endT));
+  buildStackPanel();
+  updateRoundStrip();
+}
+
+function enterStack(pidx, side) {
+  if (!DEMO) return;
+  const entering = !stack.on;
+  if (entering) {
+    playing = false;
+    updatePlayBtn();
+    // Open at the round time the single-round view is showing.
+    const round = DEMO.rounds[roundIdx];
+    stack.t = round && round.frames.length
+      ? Math.max(0, currentTick(round, framePos) - (round.fe || round.frames[0].tick)) : 0;
+  }
+  if (pidx !== stack.pidx) {
+    stack.all = [];
+    DEMO.rounds.forEach((_, ri) => {
+      const tr = pidx >= 0 ? stackBuildTrack(ri, pidx) : null;
+      if (tr) stack.all.push(tr);
+    });
+  }
+  const has = sd => stack.all.some(tr => tr.side === sd);
+  const other = side === 'CT' ? 'T' : 'CT';
+  if (!has(side) && has(other)) side = other;
+  // Rounds switched off are kept across a side change: the two sides share no round.
+  if (pidx !== stack.pidx) stack.off.clear();
+  stack.pidx = pidx;
+  stack.side = side;
+  stack.tracks = stack.all.filter(tr => tr.side === side);
+  stack.on = true;
+  stack.pick = false;
+  document.body.classList.remove('stack-pick');
+  document.body.classList.add('stack');
+  document.getElementById('stack-btn').classList.add('active');
+  document.getElementById('event-marks').innerHTML = '';
+  tooltip.style.display = 'none';
+  stackRefresh();
+  // ...unless nothing is on the map at that time (the round on screen was near its end).
+  if (entering && !stackShown().some(tr => stackSample(tr, stack.t))) stack.t = 0;
+  render();
+}
+
+function exitStack() {
+  if (!stack.on) return;
+  stack.on = false;
+  playing = false;
+  document.body.classList.remove('stack');
+  document.getElementById('stack-btn').classList.remove('active');
+  canvas.classList.remove('ghost-hover');
+  tooltip.style.display = 'none';
+  updatePlayBtn();
+  updateRoundLabel();
+  updateRoundStrip();
+  buildEventMarks(DEMO.rounds[roundIdx]);
+  render();
+}
+
+// Stack button / S: leave the mode, or reopen it for the last player. With no player yet,
+// the next click on a player row picks one (the single-round view goes on until then).
+function toggleStack() {
+  if (!DEMO) return;
+  if (stack.on) { exitStack(); return; }
+  if (stack.pidx >= 0) { enterStack(stack.pidx, stack.side); return; }
+  setStackPick(!stack.pick);
+}
+function setStackPick(on) {
+  stack.pick = on;
+  document.body.classList.toggle('stack-pick', on);
+  document.getElementById('stack-btn').classList.toggle('active', on);
+}
+function setStackPlayer(pidx) { enterStack(pidx, stack.side); }
+function setStackSide(side)   { enterStack(stack.pidx, side); }
+
+function toggleStackRound(ri) {
+  if (!stack.tracks.some(tr => tr.ri === ri)) return;
+  if (!stack.off.delete(ri)) stack.off.add(ri);
+  stackRefresh();
+  if (!playing) render();
+}
+
+function stackSeek(dTicks) {
+  stack.t = Math.max(0, Math.min(stack.len, stackT() + dTicks));
+  if (!playing) render();
+}
+
+// Leave the mode and show one of its rounds in the single-round view, at the same round time.
+function openStackRound(ri) {
+  const tr = stack.all.find(x => x.ri === ri);
+  if (!tr) return;
+  const tick = tr.base + Math.min(stack.t, tr.endT);
+  exitStack();
+  gotoRound(ri);
+  framePos = framePosAtTick(DEMO.rounds[ri], tick);
+  render();
+}
+
+// Topmost ghost under a canvas point; a death mark only where there is no ghost.
+function stackHitAt(x, y) {
+  let best = null, bestScore = Infinity;
+  for (const h of stack.hits) {
+    const d = (x - h.cx) * (x - h.cx) + (y - h.cy) * (y - h.cy);
+    if (d > h.rad * h.rad) continue;
+    const score = h.dead ? d + 1e9 : d;
+    if (score <= bestScore) { bestScore = score; best = h; }
+  }
+  return best;
+}
+
+function buildStackPanel() {
+  const sel = document.getElementById('stack-player');
+  if (sel.options.length === 0) {
+    const opts = DEMO.players.map((p, i) => ({ i, name: p.name || '?' }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    sel.innerHTML = opts.map(o => `<option value="${o.i}">${esc(o.name)}</option>`).join('');
+  }
+  sel.value = stack.pidx;
+  for (const sd of ['CT', 'T']) {
+    const btn = document.getElementById(sd === 'CT' ? 'stk-ct' : 'stk-t');
+    const n = stack.all.filter(tr => tr.side === sd).length;
+    btn.textContent = sd + ' ' + n;
+    btn.disabled = n === 0;
+    btn.classList.toggle('active', n > 0 && sd === stack.side);
+  }
+  const list = document.getElementById('stack-list');
+  const color = stack.side === 'CT' ? CT_COLOR : T_COLOR;
+  // The swatch repeats the ghost on the map (side colour, round number, result outline),
+  // so the list is also the legend.
+  list.innerHTML = stack.tracks.map(tr => {
+    const res = tr.won === null ? '' : tr.won ? 'won' : 'lost';
+    return `<div class="stk-row${stack.off.has(tr.ri) ? ' off' : ''}" data-ri="${tr.ri}">` +
+      `<span class="stk-sw ${res}" style="background-color:${color}">${tr.num}</span>` +
+      `<span class="stk-res">${res}</span><span class="stk-st"></span></div>`;
+  }).join('') || '<div class="stk-note">No rounds to show.</div>';
+  stack.stateEls = Array.from(list.querySelectorAll('.stk-st'));
+}
+
+// State of each listed round at the current clock time.
+function updateStackPanel(t) {
+  stack.tracks.forEach((tr, i) => {
+    const el = stack.stateEls[i];
+    if (!el) return;
+    const p = stackSample(tr, t);
+    // Nothing while the player has no samples (not connected) and if they never came back.
+    const txt = stack.off.has(tr.ri) ? ''
+      : t >= tr.deathT ? '✕ ' + stackClock(tr.deathT)
+      : p ? p[5] + ' HP'
+      : t > tr.endT && stackSample(tr, tr.endT) ? 'survived' : '';
+    if (el.textContent !== txt) el.textContent = txt;
+  });
+}
+
+// Fill and outline colours of the lasting effects, as in the single-round view.
+const STACK_FX_RGB = {
+  [GT_SMOKE]:    ['180,180,180', '210,210,210'],
+  [GT_SMOKE_CT]: ['80,170,230',  '100,200,255'],
+  [GT_SMOKE_T]:  ['230,150,50',  '255,175,80'],
+  [GT_MOLOTOV]:  ['255,90,20',   '255,140,40'],
+};
+
+function renderStack() {
+  if (!radarReady) return;
+  const sz = canvas.width;
+  ctx.clearRect(0, 0, sz, sz);
+  const img = (showLower && radarLowerReady) ? radarLowerImg : radarImg;
+  ctx.drawImage(img, sz / 2 * (1 - zoom) + panX, sz / 2 * (1 - zoom) + panY, sz * zoom, sz * zoom);
+
+  const t     = stackT();
+  const sc    = sz / RADAR_SIZE;
+  const r     = Math.max(9, Math.round(11 * sc));  // larger than a player dot: it holds the round number
+  const lw    = Math.max(1.5, sc * 1.5);
+  const color = stack.side === 'CT' ? CT_COLOR : T_COLOR;
+  const shown = stackShown();
+  // A round that is over leaves nothing on the map but its death mark.
+  const running = shown.filter(tr => t <= tr.endT);
+  const otherLevel = z => DEMO.has_lower && (z < DEMO.lower_z_max) !== showLower;
+  stack.hits = [];
+  ctx.save();
+  ctx.lineJoin = 'round';
+
+  // ── Effects of the player's utility ─────────────────────────────────────────
+  // Fainter fill than in the single-round view, so repeated spots add up.
+  for (const tr of running) for (const n of tr.nades) {
+    const e = n.eff;
+    if (!e || t < e.st || t > e.et) continue;
+    const [gx, gy] = w2c(e.x, e.y);
+    if (e.kind === 'smoke' || e.kind === 'molotov') {
+      const [fill, line] = STACK_FX_RGB[e.type] || STACK_FX_RGB[GT_SMOKE];
+      ctx.beginPath();
+      ctx.arc(gx, gy, worldRToPx(e.kind === 'smoke' ? SMOKE_WORLD_R : MOLOTOV_WORLD_R), 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${fill},0.16)`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${line},0.6)`;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    } else {
+      const f = (t - e.st) / GREN_FADE_TICKS, alpha = 1 - f;
+      const maxR = r * 4 * (f * 0.75 + 0.15);
+      const c = e.kind === 'he' ? '255,180,30' : '240,240,255';
+      const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, maxR);
+      grad.addColorStop(0,    `rgba(${c},${(alpha * 0.9).toFixed(2)})`);
+      grad.addColorStop(0.45, `rgba(${c},${(alpha * 0.5).toFixed(2)})`);
+      grad.addColorStop(1,    `rgba(${c},0)`);
+      ctx.beginPath();
+      ctx.arc(gx, gy, maxR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(gx, gy, maxR * 0.88, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${c},${(alpha * 0.8).toFixed(2)})`;
+      ctx.lineWidth = Math.max(2, lw * 1.5);
+      ctx.stroke();
+    }
+  }
+
+  // ── Throw arcs: grow during the flight, fade after it ───────────────────────
+  for (const tr of running) for (const n of tr.nades) {
+    const age = t - n.land;
+    if (t < n.st || age >= TRAIL_FADE_TICKS) continue;
+    const flown = Math.min(t, n.land) - n.st;
+    const head = interpPts(n.pts, 0, flown);
+    if (!head) continue;
+    const [hx, hy] = w2c(head[0], head[1]);
+    ctx.globalAlpha = age < 0 ? 0.8 : 0.8 * (1 - age / TRAIL_FADE_TICKS);
+    ctx.strokeStyle = ctx.fillStyle = TRAIL_COLORS[n.type] || TRAIL_COLORS[0];
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    const [x0, y0] = w2c(n.pts[0][TR_PT_X], n.pts[0][TR_PT_Y]);
+    ctx.moveTo(x0, y0);
+    for (const pt of n.pts) {
+      if (pt[TR_PT_T] > flown) break;
+      const [x, y] = w2c(pt[TR_PT_X], pt[TR_PT_Y]);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(hx, hy);
+    ctx.stroke();
+    if (age < 0) {
+      ctx.beginPath();
+      ctx.arc(hx, hy, Math.max(3, 3.5 * sc), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // ── Death marks: stay until the end of the clock ────────────────────────────
+  for (const tr of shown) {
+    if (t < tr.deathT) continue;
+    const [cx, cy] = w2c(tr.dx, tr.dy);
+    const d = r * 0.5;
+    ctx.globalAlpha = otherLevel(tr.dz) ? 0.2 : 0.5;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(cx-d, cy-d); ctx.lineTo(cx+d, cy+d);
+    ctx.moveTo(cx+d, cy-d); ctx.lineTo(cx-d, cy+d);
+    ctx.stroke();
+    stack.hits.push({ tr, cx, cy, rad: r, dead: true });
+  }
+
+  // ── Ghosts: one per round in which the player is alive at this time ─────────
+  const ghosts = [];
+  for (const tr of running) {
+    const p = stackSample(tr, t);
+    if (!p) continue;
+    const [cx, cy] = w2c(p[1], p[2]);
+    ghosts.push({ tr, p, cx, cy, other: otherLevel(p[3]) });
+  }
+
+  // Tails
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lw;
+  ctx.lineCap = 'round';
+  for (const { tr, p, other } of ghosts) {
+    const from = t - STACK_TAIL_TICKS;
+    let prev = null;
+    for (const q of tr.s) {
+      if (q[0] < from) continue;
+      const cur = q[0] < t ? q : p;
+      if (prev && cur[0] - prev[0] <= STACK_GAP_TICKS) {
+        const [x0, y0] = w2c(prev[1], prev[2]);
+        const [x1, y1] = w2c(cur[1], cur[2]);
+        ctx.globalAlpha = (other ? 0.25 : 0.6) * (1 - (t - cur[0]) / STACK_TAIL_TICKS);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
+      if (cur === p) break;
+      prev = cur;
+    }
+  }
+  ctx.lineCap = 'butt';
+
+  // Dots. The outline carries the round result: solid bright = won, dashed = lost.
+  // On a multi-level map a ghost on the level not shown is drawn hollow, never hidden.
+  const dLen = r + Math.round(8 * sc);
+  ctx.font = `bold ${Math.round(r * 1.1)}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const { tr, p, cx, cy, other } of ghosts) {
+    ctx.globalAlpha = other ? 0.6 : 1;
+    const yawRad = p[4] * Math.PI / 180;
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(yawRad) * dLen, cy - Math.sin(yawRad) * dLen);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = other ? 'rgba(13,17,23,0.6)' : color;
+    ctx.fill();
+    // Only the fill and the facing line are dimmed on a hollow dot: the result outline and
+    // the round number have to stay readable.
+    ctx.globalAlpha = 1;
+    if (tr.won === false) {
+      ctx.strokeStyle = '#0d1117';
+      ctx.lineWidth = Math.max(2, lw * 1.4);
+      ctx.stroke();
+      ctx.setLineDash([r * 0.5, r * 0.55]);
+      ctx.strokeStyle = 'rgba(230,237,243,0.85)';
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.strokeStyle = tr.won ? '#fff' : 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = tr.won ? Math.max(2, lw * 1.4) : Math.max(1, sc);
+      ctx.stroke();
+    }
+    ctx.fillStyle = other ? '#e6edf3' : '#0d1117';
+    ctx.fillText(tr.num, cx, cy + 0.5);
+    stack.hits.push({ tr, p, cx, cy, rad: r + 5 });
+  }
+  ctx.restore();
+
+  // ── Hover ───────────────────────────────────────────────────────────────────
+  const hit = mousePos && !drawMode ? stackHitAt(mousePos.x, mousePos.y) : null;
+  canvas.classList.toggle('ghost-hover', !!hit);
+  if (hit) {
+    ctx.beginPath();
+    ctx.arc(hit.cx, hit.cy, r + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = Math.max(1, sc);
+    ctx.stroke();
+    const res = hit.tr.won === null ? '' : hit.tr.won ? ' · won' : ' · lost';
+    tooltip.textContent = 'Round ' + hit.tr.num + res + ' · ' +
+      (hit.dead ? 'died ' + stackClock(hit.tr.deathT) : hit.p[5] + ' HP');
+    tooltip.style.display = 'block';
+    tooltip.style.left = (canvas.offsetLeft + hit.cx + r + 8) + 'px';
+    tooltip.style.top  = (canvas.offsetTop  + hit.cy - 10)    + 'px';
+  } else if (mousePos) {
+    tooltip.style.display = 'none';
+  }
+
+  // ── Clock ───────────────────────────────────────────────────────────────────
+  // The time is in the header timer and next to the speed buttons, as in the single-round view.
+  document.getElementById('round-timer').textContent = stackClock(t);
+  document.getElementById('tick-lbl').textContent = stackClock(t);
+  document.getElementById('round-lbl').textContent =
+    shown.length + (shown.length === 1 ? ' round' : ' rounds');
+  document.getElementById('timeline').value = stack.len > 0 ? Math.round(t / stack.len * 1000) : 0;
+  updateStackPanel(t);
+}
+
 function render() {
-  renderScene();
+  if (stack.on) renderStack(); else renderScene();
   drawStrokes();
 }
 
@@ -1100,6 +1671,7 @@ function updateHealthPanel(players, round, fp) {
         row.className = 'hp-row';
         container.appendChild(row);
       }
+      if (row.dataset.pidx !== String(ps[PS_IDX])) row.dataset.pidx = ps[PS_IDX];
       const armorHtml = alive
         ? (psHelmet(ps) ? '<span class="hp-armor hp-armor-kh">K+H</span>'
           : psKevlar(ps) ? '<span class="hp-armor hp-armor-k">K</span>'
@@ -1186,12 +1758,21 @@ function animFrame(ts) {
   if (!playing) { rafID = null; return; }
   if (lastTS !== null) {
     const dt = Math.min((ts - lastTS) / 1000, 0.033);
-    framePos += dt * SAMPLE_FPS * speed;
-    const round = DEMO.rounds[roundIdx];
-    if (framePos >= round.frames.length - 1) {
-      framePos = round.frames.length - 1;
-      playing  = false;
-      updatePlayBtn();
+    if (stack.on) {
+      stack.t += dt * STACK_TPS * speed;
+      if (stack.t >= stack.len) {
+        stack.t = stack.len;
+        playing = false;
+        updatePlayBtn();
+      }
+    } else {
+      framePos += dt * SAMPLE_FPS * speed;
+      const round = DEMO.rounds[roundIdx];
+      if (framePos >= round.frames.length - 1) {
+        framePos = round.frames.length - 1;
+        playing  = false;
+        updatePlayBtn();
+      }
     }
   }
   lastTS = ts;
@@ -1205,7 +1786,8 @@ function togglePlay() {
   updatePlayBtn();
   if (playing) {
     const round = DEMO.rounds[roundIdx];
-    if (framePos >= round.frames.length - 1) framePos = 0;
+    if (stack.on) { if (stack.t >= stack.len) stack.t = 0; }
+    else if (framePos >= round.frames.length - 1) framePos = 0;
     lastTS = null;
     if (rafID) cancelAnimationFrame(rafID);
     rafID = requestAnimationFrame(animFrame);
@@ -1217,7 +1799,10 @@ function updatePlayBtn() {
     playing ? '&#9646;&#9646; Pause' : '&#9654; Play';
 }
 
-function changeRound(delta) { gotoRound(roundIdx + delta); }
+function changeRound(delta) {
+  if (stack.on) { stackSeek(delta * STACK_SEEK_TICKS); return; }
+  gotoRound(roundIdx + delta);
+}
 
 function gotoRound(next) {
   if (next < 0 || next >= DEMO.rounds.length) return;
@@ -1267,14 +1852,21 @@ function buildRoundStrip() {
     b.textContent = r.knife ? 'K' : r.void ? '–' : roundNumber(i);
     b.title = roundName(i) + (w ? ' · ' + w + ' win' : '') +
       ' · CT ' + r.cts + ' — T ' + r.ts;
-    b.onclick = () => gotoRound(i);
+    // In stacked rounds mode the strip switches rounds on and off instead.
+    b.onclick = () => { if (stack.on) { toggleStackRound(i); b.blur(); } else gotoRound(i); };
     strip.appendChild(b);
   });
   updateRoundStrip();
 }
 
 function updateRoundStrip() {
-  document.querySelectorAll('.rnd-btn').forEach((b, i) => b.classList.toggle('active', i === roundIdx));
+  document.querySelectorAll('.rnd-btn').forEach((b, i) => {
+    const inStack = stack.on && stack.tracks.some(tr => tr.ri === i);
+    b.classList.toggle('active', !stack.on && i === roundIdx);
+    b.classList.toggle('stk-on',  inStack && !stack.off.has(i));
+    b.classList.toggle('stk-off', inStack && stack.off.has(i));
+    b.classList.toggle('stk-na',  stack.on && !inStack);
+  });
 }
 
 function updateRoundLabel() {
@@ -1287,6 +1879,13 @@ function updateRoundLabel() {
 }
 
 function onScrub(val) {
+  if (stack.on) {
+    stack.t = (val / 1000) * stack.len;
+    playing = false;
+    updatePlayBtn();
+    render();
+    return;
+  }
   const round = DEMO.rounds[roundIdx];
   if (!round) return;
   framePos = (val / 1000) * (round.frames.length - 1);
@@ -1353,6 +1952,7 @@ canvas.addEventListener('wheel', e => {
 
 canvas.addEventListener('mousedown', e => {
   if (e.button !== 0) return;
+  stack.down = [e.clientX, e.clientY];
   if (drawMode) {
     const [cx, cy] = canvasPos(e);
     curStroke = { color: drawColor, pts: [c2n(cx, cy)] };
@@ -1374,6 +1974,29 @@ document.addEventListener('mouseup', () => {
   }
 });
 
+// Stacked rounds mode: a click (not a pan) on a ghost or a death mark opens that round.
+canvas.addEventListener('click', e => {
+  if (!stack.on || drawMode || !stack.down) return;
+  if (Math.abs(e.clientX - stack.down[0]) + Math.abs(e.clientY - stack.down[1]) > 4) return;
+  const [x, y] = canvasPos(e);
+  const hit = stackHitAt(x, y);
+  if (hit) openStackRound(hit.tr.ri);
+});
+
+// After Stack was pressed with no player yet, a player row enters stacked rounds mode for
+// that player on the side they are playing. Rows do nothing otherwise.
+// pointerdown, not click: the rows are rewritten on every frame while playing.
+document.getElementById('health-panel').addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !stack.pick) return;
+  const row = e.target.closest('.hp-row');
+  if (row) enterStack(+row.dataset.pidx, row.parentElement.id === 'hp-t' ? 'T' : 'CT');
+});
+// A listed round switches on and off, like its button in the round strip.
+document.getElementById('stack-list').addEventListener('click', e => {
+  const row = e.target.closest('.stk-row');
+  if (row && stack.on) toggleStackRound(+row.dataset.ri);
+});
+
 canvas.addEventListener('dblclick', () => {
   if (drawMode) return;
   zoom = 1; panX = 0; panY = 0;
@@ -1386,6 +2009,7 @@ canvas.addEventListener('mouseleave', () => {
   mousePos = null;
   tooltip.style.display = 'none';
   if (dragging) { dragging = false; canvas.style.cursor = zoom > 1 ? 'grab' : 'crosshair'; }
+  if (stack.on && !playing) render();  // clears the hover ring and the pointer cursor
 });
 
 document.addEventListener('visibilitychange', () => {
@@ -1393,6 +2017,15 @@ document.addEventListener('visibilitychange', () => {
 });
 
 document.addEventListener('keydown', e => {
+  // The mode's own keys also work while a button or the timeline has the focus (a clicked
+  // control keeps it); a focused dropdown uses both keys itself.
+  if (e.target.tagName !== 'SELECT') {
+    if (e.code === 'KeyS' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleStack(); return; }
+    if (e.code === 'Escape' && (stack.on || stack.pick)) {
+      if (drawMode) toggleDraw(); else if (stack.on) exitStack(); else setStackPick(false);
+      return;
+    }
+  }
   if (e.target.tagName !== 'BODY') return;
   if (e.code === 'Space')      { e.preventDefault(); togglePlay(); }
   if (e.code === 'ArrowRight') { e.preventDefault(); changeRound(1); }

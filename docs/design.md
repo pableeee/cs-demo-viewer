@@ -411,6 +411,95 @@ Yaw is interpolated with shortest-arc logic to handle the 0/360 wrap.
 
 ---
 
+## Stacked Rounds Mode
+
+A second view of the same data: one player, one side, every round at once. It needs
+nothing from the Go side. All of it lives in `template.html` as mode state (`stack`), a
+separate `renderStack()` chosen by `render()`, and branches in the animation loop, the
+scrub handler, round navigation, the round strip and the keyboard handler. The
+single-round draw code (`renderScene()`) is not shared with it, and `roundIdx` /
+`framePos` are not touched while the mode is on, so leaving it returns to the same round
+and moment.
+
+**Shared clock.** `stack.t` is a float number of ticks since freeze end
+(`tick - round.fe`), advanced by `dt * 64 * speed`. Its length `stack.len` is the longest
+round among the rounds shown. `stack.t` is not cut when rounds are switched off, so the
+position comes back when they are switched on again; everything that shows or moves the
+clock reads it through `stackT()`, which holds it inside `0..stack.len`. On entry the clock
+takes the round time of the single-round view, or 0 if no dot would be on the map at that
+time. Times are always written as the round timer writes them (`stackClock()`: 1:55 minus
+the elapsed seconds, not below 0:00).
+
+**Tracks.** Entering the mode for a player builds one track per round, for both sides:
+
+```
+{ ri, num, side, base, endT, won, s, deathT, dx, dy, dz, nades }
+```
+
+- A round is skipped when it is a knife round, a `void` round, or the player has no alive
+  frame in it. `side` is the side the player has in most of their frames of the round.
+- `base` is `round.fe` (the first frame's tick if it is missing); `endT` is the round's last
+  frame, relative to `base`.
+- `s` holds the alive samples `[t, x, y, z, yaw, hp]`, `t` relative to `base`.
+- `won` is `round.w === side`, or `null` when the round has no winner.
+
+**Lookup by tick.** A round's first frame is 0–15 ticks after its freeze end and its last
+frame is off the 16-tick grid, so the position at clock time `t` is found by binary search
+on the sample times and interpolated between the two neighbours (yaw along the shortest
+arc), never by frame index. A hole of more than 64 ticks between two samples is held, not
+interpolated. Before the first sample and after the last one the nearest sample is held for
+at most 64 ticks; beyond that the player was not connected and nothing is drawn. Past
+`endT` the track draws nothing but its death mark.
+
+**Death.** The kill event with the player as victim gives the tick and the spot: the dead
+flag only shows in the next sample and the body can slide after it. Only a kill event whose
+tick lies between `base` and the round's last frame is used, the last one if there are
+several: a round can carry a kill dated before its freeze end or after its last frame, and
+the player is alive in every frame of such a round. Samples from the kill tick on are
+dropped and a closing sample is added at the kill spot, so the dot walks up to it. A death
+without a kill event (bomb, fall) uses the first dead sample and the last alive position,
+and so does a kill event dated more than one sample before the player's last alive sample.
+With neither, the player survived the round.
+
+**Grenades.** A throw is a `trails` entry whose thrower is the player. Its effect is the
+`grenades` entry of the same kind (smoke, flash, HE, molotov) that starts between the
+throw and the end of the projectile (plus one sample) and lies nearest to the trail's
+resting point, within 150 world units; each effect is paired once. The thrower stored on
+the effect is not used. When a pair is found the arc is cut at the effect's start and its
+last waypoint pinned to the effect's position; otherwise (a molotov that burns out in the
+air) the arc ends at its resting point and no effect is drawn.
+
+**Drawing order.** Radar → effects of the player's utility (fainter fills than in the
+single-round view, so repeated spots add up) → throw arcs → death marks → tails → dots.
+A dot is labelled with `roundNumber()`; its outline is the round result (solid bright =
+won, dashed over a dark ring = lost), which does not rely on hue. On multi-level maps a
+dot or a death mark on the level not shown is not skipped: the dot is drawn hollow (dark
+translucent fill, dimmed facing line, outline and number at full strength, the number in a
+light color) and the death mark dimmer.
+
+**Controls.** The round strip and the rows of the round list toggle membership in
+`stack.off` (kept across a side change, cleared when the player changes); rounds without a
+track on the chosen side are inert. Dots and death marks drawn in a frame are kept in
+`stack.hits` (canvas pixels) for the hover tooltip and for the click that opens a round:
+`framePosAtTick()` converts `base + t` back to a frame position, the inverse of
+`currentTick()`. Entering pauses the single-round playback; changing the player or the side
+inside the mode leaves playback alone.
+
+**Picking the player.** Player rows do nothing in the single-round view. `toggleStack()`
+with no player yet sets `stack.pick` (class `stack-pick` on `<body>`: a prompt above the
+rows, pointer cursor and hover on them) while the single-round view goes on; the next
+`pointerdown` on a row enters the mode for that player on the row's side. Rows are
+rewritten on every frame, hence one delegated listener and a `data-pidx` attribute on the
+row element. Once a player is set, `toggleStack()` reopens it directly and the dropdown of
+the mode's panel changes it.
+
+**Keyboard.** The key handler ignores keys whose target is not `<body>`, and a clicked
+button or a dragged timeline keeps the focus. `S`, and `Esc` while the mode is on or a
+player is being picked, are therefore handled before that check, for every target except
+the dropdown (which uses both keys itself). The other keys are unchanged.
+
+---
+
 ## Rendering Order
 
 Each frame is rendered in this order (painter's algorithm — later items appear on top):
@@ -518,6 +607,10 @@ Lower level Z thresholds:
 | `SHOOT_FLASH_TICKS` | 12 | Muzzle flash ring duration (~0.19 s) |
 | `BOMB_FLASH_PERIOD` | 32 | Bomb blink period when planting (~0.5 s) |
 | `TRAIL_FADE_TICKS` | 96 | Grenade trail fade duration after landing (~1.5 s) |
+| `STACK_TAIL_TICKS` | 224 | Stacked rounds: path kept behind each dot (3.5 s) |
+| `STACK_GAP_TICKS` | 64 | Stacked rounds: longest hole between samples that is interpolated |
+| `STACK_SEEK_TICKS` | 128 | Stacked rounds: ◀ ▶ step (2 s) |
+| `STACK_NADE_R` | 150 | Stacked rounds: max world distance from a throw's resting point to its effect |
 
 Smoke/molotov durations (parser-side):
 
