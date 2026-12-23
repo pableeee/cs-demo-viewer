@@ -5,6 +5,11 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **Utility view** in stacked rounds mode — a `Rounds` / `Utility` switch shows every grenade
+  the chosen player threw in the rounds switched on as one still picture: throw line plus
+  landing spot, colored by type. Grenade types can be hidden and two handles in place of the
+  timeline limit the round time of the throw. Hovering a throw highlights it and gives its
+  round, type and time; clicking opens that round 2 s before it. (2026-12-22)
 - **Health and blindness on the player dot** — in the single-round view a dot is now filled
   with its side color from the bottom up to the player's HP, the rest dark, and its fill
   turns white while the player is blinded by a flashbang, fading back as the blindness

@@ -538,6 +538,21 @@ track on the chosen side are inert. Dots and death marks drawn in a frame are ke
 `currentTick()`. Entering pauses the single-round playback; changing the player or the side
 inside the mode leaves playback alone.
 
+**Utility view.** `stack.view` is `'rounds'` or `'util'`; `utilOn()` says whether the second
+one is on screen (class `stack-util` on `<body>`, which hides the playback controls and the
+timeline). `renderUtil()` draws every throw in `nades` of the tracks shown, at once and
+without a clock: `stack.t` is neither used nor changed. The filters live in `util` and are
+kept across player, side and view changes: `offKinds`, and a window of whole seconds since
+freeze end, both ends included, compared with the second of the throw. The scale of the
+window is the longest round of the side, switched off or not, so the handles do not move with
+the rounds; the last position is stored as `Infinity`. Smokes and fires are drawn at their
+world radius, flash and HE as a small ring of fixed size, a throw with no paired effect as a
+dot at the end of its trail. Color only encodes the type. Detonations and trails have no `z`,
+so on multi-level maps a throw belongs to the level the player threw from (`stackZAt()`) and
+is dimmed when that level is not shown. `stack.hits` holds the throws here: `utilHitAt()`
+takes the nearest line among those within 7 px of the pointer or whose effect contains it. A
+click opens the round 128 ticks before the throw, not before freeze end.
+
 **Picking the player.** Player rows do nothing in the single-round view. `toggleStack()`
 with no player yet sets `stack.pick` (class `stack-pick` on `<body>`: a prompt above the
 rows, pointer cursor and hover on them) while the single-round view goes on; the next
@@ -677,6 +692,8 @@ Lower level Z thresholds:
 | `STACK_GAP_TICKS` | 64 | Stacked rounds: longest hole between samples that is interpolated |
 | `STACK_SEEK_TICKS` | 128 | Stacked rounds: ◀ ▶ step (2 s) |
 | `STACK_NADE_R` | 150 | Stacked rounds: max world distance from a throw's resting point to its effect |
+| `UTIL_LEAD_TICKS` | 128 | Utility view: a throw opens its round this long before it (2 s) |
+| `UTIL_HIT_PX` | 7 | Utility view: pointer distance to a throw line that counts as hover |
 
 Smoke/molotov durations (parser-side):
 

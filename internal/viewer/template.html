@@ -111,6 +111,26 @@ body.stack .hp-side,body.stack #killfeed,body.stack #alive-ctr,body.stack #score
 .rnd-btn.stk-off{opacity:.45}
 .rnd-btn.stk-na{opacity:.18;pointer-events:none}
 canvas.ghost-hover{cursor:pointer !important}
+.stk-views{display:flex;flex:1}
+.stk-views .mode-btn{flex:1}
+.stk-views .mode-btn:first-child{border-radius:4px 0 0 4px}
+.stk-views .mode-btn:last-child{border-radius:0 4px 4px 0;border-left:none}
+/* Utility view of the mode: no playback, the timeline is the round-time window */
+#util-kinds,#util-win{display:none}
+body.stack-util #util-kinds{display:flex}
+body.stack-util #util-win{display:block}
+body.stack-util #timers,body.stack-util .nav-btn,body.stack-util #play-btn,body.stack-util .spd-btns,body.stack-util #timeline{display:none !important}
+#util-kinds .mode-btn{flex:1;padding:3px 0;color:var(--kind);border-color:var(--kind)}
+#util-kinds .mode-btn.off{opacity:.35;border-color:#30363d}
+#util-win{position:relative;height:16px}
+#util-win .rail,#util-span{position:absolute;top:6px;height:4px;border-radius:2px}
+#util-win .rail{left:0;right:0;background:#30363d}
+#util-span{background:#2ea043}
+#util-win input{position:absolute;left:0;top:0;width:100%;height:16px;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+#util-win input::-webkit-slider-runnable-track{background:none}
+#util-win input::-moz-range-track{background:none}
+#util-win input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:14px;height:14px;border-radius:50%;border:none;background:#2ea043;cursor:pointer}
+#util-win input::-moz-range-thumb{pointer-events:auto;width:14px;height:14px;border-radius:50%;border:none;background:#2ea043;cursor:pointer}
 </style>
 </head>
 <body>
@@ -168,6 +188,13 @@ canvas.ghost-hover{cursor:pointer !important}
           <button id="stk-t" class="mode-btn" onclick="setStackSide('T');this.blur()">T</button>
         </div>
       </div>
+      <div class="stk-hdr">
+        <div class="stk-views">
+          <button id="stk-v-rounds" class="mode-btn active" onclick="setStackView('rounds');this.blur()" title="Every round on one clock">Rounds</button>
+          <button id="stk-v-util" class="mode-btn" onclick="setStackView('util');this.blur()" title="Every grenade thrown, at once">Utility</button>
+        </div>
+      </div>
+      <div id="util-kinds" class="stk-hdr"></div>
       <div id="stack-list"></div>
     </div>
   </div>
@@ -183,6 +210,11 @@ canvas.ghost-hover{cursor:pointer !important}
   <button id="play-btn" onclick="togglePlay()">&#9654; Play</button>
   <div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0">
     <input type="range" id="timeline" min="0" max="1000" value="0" oninput="onScrub(this.value)">
+    <div id="util-win">
+      <div class="rail"></div><div id="util-span"></div>
+      <input type="range" id="util-from" min="0" step="1" title="Thrown from" oninput="onUtilWindow('from',+this.value)">
+      <input type="range" id="util-to" min="0" step="1" title="Thrown until" oninput="onUtilWindow('to',+this.value)">
+    </div>
     <div id="event-marks"></div>
   </div>
   <div class="spd-btns">
@@ -317,8 +349,11 @@ const STACK_TAIL_TICKS = 224;  // path kept behind each ghost (3.5 s)
 const STACK_GAP_TICKS  = 64;   // a longer hole in a player's samples is held, not interpolated
 const STACK_SEEK_TICKS = 128;  // ◀ ▶ step (2 s)
 const STACK_NADE_R     = 150;  // max world distance from a throw's resting point to its effect
+const UTIL_LEAD_TICKS  = 128;  // a throw opens its round this long before the release (2 s)
+const UTIL_HIT_PX      = 7;    // how close to a throw line the pointer has to be
 const stack = {
   on: false, pidx: -1, side: 'CT',
+  view: 'rounds',  // 'rounds' (ghosts on the shared clock) or 'util' (every throw at once, no clock)
   pick: false,     // Stack was pressed with no player yet: the next click on a player row enters
   all: [],         // the player's tracks on both sides, one per round, in round order
   tracks: [],      // the tracks on the chosen side
@@ -331,6 +366,10 @@ const stack = {
   stateEls: [],    // state cell of each row of the round list, parallel to tracks
   down: null,      // last mousedown position, to tell a click from a pan
 };
+// Filters of the utility view, kept across player, side and view changes. The window is in
+// whole seconds since freeze end, both ends included.
+const util = { offKinds: new Set(), from: 0, to: Infinity };
+function utilOn() { return stack.on && stack.view === 'util'; }
 
 // ── Canvas ────────────────────────────────────────────────────────────────────
 const canvas  = document.getElementById('canvas');
@@ -1031,6 +1070,7 @@ function stackShown() { return stack.tracks.filter(tr => !stack.off.has(tr.ri));
 function stackRefresh() {
   stack.len = Math.max(0, ...stackShown().map(tr => tr.endT));
   buildStackPanel();
+  buildUtilControls();
   updateRoundStrip();
 }
 
@@ -1064,6 +1104,7 @@ function enterStack(pidx, side) {
   stack.pick = false;
   document.body.classList.remove('stack-pick');
   document.body.classList.add('stack');
+  document.body.classList.toggle('stack-util', utilOn());
   document.getElementById('stack-btn').classList.add('active');
   document.getElementById('event-marks').innerHTML = '';
   tooltip.style.display = 'none';
@@ -1077,7 +1118,7 @@ function exitStack() {
   if (!stack.on) return;
   stack.on = false;
   playing = false;
-  document.body.classList.remove('stack');
+  document.body.classList.remove('stack', 'stack-util');
   document.getElementById('stack-btn').classList.remove('active');
   canvas.classList.remove('ghost-hover');
   tooltip.style.display = 'none';
@@ -1116,11 +1157,12 @@ function stackSeek(dTicks) {
   if (!playing) render();
 }
 
-// Leave the mode and show one of its rounds in the single-round view, at the same round time.
-function openStackRound(ri) {
+// Leave the mode and show one of its rounds in the single-round view, at round time t (ticks
+// since freeze end; the shared clock by default).
+function openStackRound(ri, t = stack.t) {
   const tr = stack.all.find(x => x.ri === ri);
   if (!tr) return;
-  const tick = tr.base + Math.min(stack.t, tr.endT);
+  const tick = tr.base + Math.min(t, tr.endT);
   exitStack();
   gotoRound(ri);
   framePos = framePosAtTick(DEMO.rounds[ri], tick);
@@ -1393,8 +1435,194 @@ function renderStack() {
   updateStackPanel(t);
 }
 
+// ── Utility view ──────────────────────────────────────────────────────────────
+// Second view of the mode: every grenade the player threw in the rounds shown, at once.
+const UTIL_KINDS = [['smoke', 'Smoke'], ['flash', 'Flash'], ['he', 'HE'], ['molotov', 'Molotov']];
+
+function setStackView(view) {
+  if (!stack.on || view === stack.view) return;
+  stack.view = view;
+  playing = false;
+  updatePlayBtn();
+  document.body.classList.toggle('stack-util', utilOn());
+  canvas.classList.remove('ghost-hover');
+  tooltip.style.display = 'none';
+  stackRefresh();
+  render();
+}
+
+function toggleUtilKind(kind) {
+  if (!util.offKinds.delete(kind)) util.offKinds.add(kind);
+  buildUtilControls();
+  render();
+}
+
+// Last second of the window's scale: the longest round of the side, switched off or not, so
+// that switching rounds does not move the handles.
+function utilMaxSec() {
+  return Math.floor(Math.max(0, ...stack.tracks.map(tr => tr.endT)) / STACK_TPS);
+}
+
+// The two handles push against each other. The last position means no upper limit.
+function onUtilWindow(end, sec) {
+  const max = utilMaxSec();
+  if (end === 'from') util.from = Math.min(sec, util.to, max);
+  else { const to = Math.max(sec, Math.min(util.from, max)); util.to = to >= max ? Infinity : to; }
+  buildUtilControls();
+  render();
+}
+
+function buildUtilControls() {
+  for (const v of ['rounds', 'util'])
+    document.getElementById('stk-v-' + v).classList.toggle('active', stack.view === v);
+
+  const row = document.getElementById('util-kinds');
+  if (!row.children.length) {
+    row.innerHTML = UTIL_KINDS.map(([k, label]) =>
+      `<button class="mode-btn" data-kind="${k}" onclick="toggleUtilKind('${k}');this.blur()">${label}</button>`).join('');
+  }
+  // Smokes have the colour of the side that throws them.
+  const color = { smoke: NADE_FEED_COLORS[stack.side === 'CT' ? GT_SMOKE_CT : GT_SMOKE_T],
+    flash: NADE_FEED_COLORS[GT_FLASH], he: NADE_FEED_COLORS[GT_HE], molotov: NADE_FEED_COLORS[GT_MOLOTOV] };
+  for (const b of row.children) {
+    b.style.setProperty('--kind', color[b.dataset.kind]);
+    b.classList.toggle('off', util.offKinds.has(b.dataset.kind));
+  }
+
+  const max = utilMaxSec();
+  const from = Math.min(util.from, max), to = Math.min(util.to, max);
+  const elFrom = document.getElementById('util-from'), elTo = document.getElementById('util-to');
+  elFrom.max = elTo.max = max;
+  elFrom.value = from;
+  elTo.value = to;
+  // With both handles at the right end only the first one can still move.
+  elFrom.style.zIndex = from > max / 2 ? 1 : 0;
+  const span = document.getElementById('util-span');
+  span.style.left  = (max ? from / max * 100 : 0) + '%';
+  span.style.right = (max ? 100 - to / max * 100 : 0) + '%';
+}
+
+// Throws that pass the filters, as { tr, n }.
+function utilThrows() {
+  const out = [];
+  for (const tr of stackShown()) for (const n of tr.nades) {
+    const sec = Math.max(0, Math.floor(n.st / STACK_TPS));
+    if (util.offKinds.has(NADE_TR_CAT[n.type]) || sec < util.from || sec > util.to) continue;
+    out.push({ tr, n });
+  }
+  return out;
+}
+
+// Height of the player at a throw: the last sample before it. Unlike stackSample() it also
+// answers for a grenade released on dying.
+function stackZAt(tr, t) {
+  let z = tr.s[0][3];
+  for (const q of tr.s) { if (q[0] > t) break; z = q[3]; }
+  return z;
+}
+
+// Throw under a canvas point: near its line or inside its effect, nearest line first.
+function utilHitAt(x, y) {
+  let best = null, bestD = Infinity;
+  for (const h of stack.hits) {
+    let d = Infinity;
+    for (let i = 1; i < h.line.length; i++) {
+      const [ax, ay] = h.line[i - 1], [bx, by] = h.line[i];
+      const vx = bx - ax, vy = by - ay, len2 = vx * vx + vy * vy;
+      const f = len2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / len2)) : 0;
+      d = Math.min(d, Math.hypot(x - ax - f * vx, y - ay - f * vy));
+    }
+    const [ex, ey] = h.line[h.line.length - 1];
+    if (d > UTIL_HIT_PX && Math.hypot(x - ex, y - ey) > h.rad) continue;
+    if (d < bestD) { bestD = d; best = h; }
+  }
+  return best;
+}
+
+function renderUtil() {
+  if (!radarReady) return;
+  const sz = canvas.width;
+  ctx.clearRect(0, 0, sz, sz);
+  const img = (showLower && radarLowerReady) ? radarLowerImg : radarImg;
+  ctx.drawImage(img, sz / 2 * (1 - zoom) + panX, sz / 2 * (1 - zoom) + panY, sz * zoom, sz * zoom);
+
+  const sc = sz / RADAR_SIZE;
+  const lw = Math.max(1.5, sc * 1.5);
+  const throws = utilThrows();
+  stack.hits = throws.map(({ tr, n }) => {
+    const lasting = n.eff && (n.eff.kind === 'smoke' || n.eff.kind === 'molotov');
+    return {
+      tr, n, lasting,
+      line: n.pts.map(pt => w2c(pt[TR_PT_X], pt[TR_PT_Y])),
+      // Smokes and fires at their real size, flash and HE as a ring that only marks the spot.
+      rad: lasting ? worldRToPx(n.eff.kind === 'smoke' ? SMOKE_WORLD_R : MOLOTOV_WORLD_R)
+                   : Math.max(5, 6 * sc),
+      // Detonations have no height: the level is the one the player threw from.
+      other: DEMO.has_lower && (stackZAt(tr, n.st) < DEMO.lower_z_max) !== showLower,
+    };
+  });
+  const hit = mousePos && !drawMode ? utilHitAt(mousePos.x, mousePos.y) : null;
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  const draw = h => {
+    const { n, line } = h;
+    const [ex, ey] = line[line.length - 1];
+    const top = h === hit;
+    ctx.globalAlpha = top ? 1 : (hit ? 0.2 : 1) * (h.other ? 0.3 : 0.85);
+    ctx.strokeStyle = ctx.fillStyle = TRAIL_COLORS[n.type] || TRAIL_COLORS[0];
+    ctx.lineWidth = top ? lw * 1.8 : lw;
+    ctx.beginPath();
+    line.forEach(([x, y], i) => { if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.stroke();
+    ctx.beginPath();
+    if (!n.eff) {  // it had no effect (a molotov that burned out in the air): just the end point
+      ctx.arc(ex, ey, Math.max(2.5, 3 * sc), 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.arc(ex, ey, h.rad, 0, Math.PI * 2);
+    if (h.lasting) {
+      const [fill, edge] = STACK_FX_RGB[n.eff.type] || STACK_FX_RGB[GT_SMOKE];
+      ctx.fillStyle = `rgba(${fill},${top ? 0.35 : 0.16})`;
+      ctx.strokeStyle = `rgb(${edge})`;
+    } else {
+      ctx.fillStyle = 'rgba(13,17,23,0.55)';
+    }
+    ctx.fill();
+    ctx.stroke();
+  };
+  for (const h of stack.hits) if (h !== hit) draw(h);
+  if (hit) draw(hit);
+  ctx.restore();
+
+  canvas.classList.toggle('ghost-hover', !!hit);
+  if (hit) {
+    const kind = NADE_TR_CAT[hit.n.type];
+    tooltip.textContent = 'Round ' + hit.tr.num + ' · ' +
+      UTIL_KINDS.find(k => k[0] === kind)[1] + ' · ' + stackClock(Math.max(0, hit.n.st));
+    tooltip.style.display = 'block';
+    tooltip.style.left = (canvas.offsetLeft + mousePos.x + 14) + 'px';
+    tooltip.style.top  = (canvas.offsetTop  + mousePos.y - 10) + 'px';
+  } else if (mousePos) {
+    tooltip.style.display = 'none';
+  }
+
+  document.getElementById('round-lbl').textContent =
+    throws.length + (throws.length === 1 ? ' throw' : ' throws');
+  document.getElementById('tick-lbl').textContent =
+    stackClock(util.from * STACK_TPS) + ' – ' +
+    (util.to >= utilMaxSec() ? 'end' : stackClock(util.to * STACK_TPS));
+  // The round list counts the throws shown of each round.
+  stack.tracks.forEach((tr, i) => {
+    const el = stack.stateEls[i];
+    const c = throws.filter(x => x.tr === tr).length;
+    if (el) el.textContent = stack.off.has(tr.ri) ? '' : c;
+  });
+}
+
 function render() {
-  if (stack.on) renderStack(); else renderScene();
+  if (utilOn()) renderUtil(); else if (stack.on) renderStack(); else renderScene();
   drawStrokes();
 }
 
@@ -1833,6 +2061,7 @@ function animFrame(ts) {
 
 // ── Controls ──────────────────────────────────────────────────────────────────
 function togglePlay() {
+  if (utilOn()) return;  // nothing plays in the utility view
   playing = !playing;
   updatePlayBtn();
   if (playing) {
@@ -1851,6 +2080,7 @@ function updatePlayBtn() {
 }
 
 function changeRound(delta) {
+  if (utilOn()) return;
   if (stack.on) { stackSeek(delta * STACK_SEEK_TICKS); return; }
   gotoRound(roundIdx + delta);
 }
@@ -2030,6 +2260,11 @@ canvas.addEventListener('click', e => {
   if (!stack.on || drawMode || !stack.down) return;
   if (Math.abs(e.clientX - stack.down[0]) + Math.abs(e.clientY - stack.down[1]) > 4) return;
   const [x, y] = canvasPos(e);
+  if (utilOn()) {
+    const h = utilHitAt(x, y);
+    if (h) openStackRound(h.tr.ri, Math.max(0, h.n.st - UTIL_LEAD_TICKS));
+    return;
+  }
   const hit = stackHitAt(x, y);
   if (hit) openStackRound(hit.tr.ri);
 });

@@ -122,6 +122,28 @@ the player or the side does not stop it. Leaving the mode with `Esc`, `S` or the
 button returns to the round and moment that were on screen before. `Esc` and `S` also work
 right after clicking a button or dragging the timeline.
 
+#### Utility view
+
+The **Rounds / Utility** switch in the right panel changes to a still picture of **every
+grenade the player threw** in the rounds switched on: a line from the throw to where it
+landed, and the smoke or fire at its real size (a small ring for flash and HE). Color is the
+grenade type, as everywhere else. The player, the side and the rounds are chosen as above and
+are shared by both views; the round list shows how many throws of each round are visible.
+
+| Input | Action |
+|---|---|
+| **Smoke / Flash / HE / Molotov** (right panel) | Show or hide a grenade type |
+| Two handles in place of the timeline | Show only grenades thrown between those two round times |
+| Hover a line or a landing spot | Highlight that throw; the tooltip gives round, type and round clock at the throw |
+| Click it | Leave the mode and open that round 2 s before the throw |
+
+The number of throws shown and the time window are written next to the handles. Nothing plays
+in this view, so the play, step and speed controls are hidden. A line that ends in a plain dot
+is a grenade with no recorded effect, such as a molotov that burned out in the air. On
+multi-floor maps throws made from the level that is not shown are dimmed; the level is the
+player's at the throw, since the data has no height for the landing. A grenade whose flight is
+missing from the input is not shown.
+
 ### Header Bar
 
 - **Map name** — top-left
