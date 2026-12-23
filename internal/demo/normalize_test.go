@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -74,6 +75,241 @@ func TestFixMolotovThrowers(t *testing.T) {
 		if g.ThrowerIdx != want[i] {
 			t.Errorf("grenade %d: thrower %d, want %d", i, g.ThrowerIdx, want[i])
 		}
+	}
+}
+
+func TestBlindTicks(t *testing.T) {
+	for sec, want := range map[float64]int{0: 0, 0.007: 0, 0.008: 1, 1: 64, 1.5: 96, 5.2: 333} {
+		if got := blindTicks(sec); got != want {
+			t.Errorf("blindTicks(%v) = %d, want %d", sec, got, want)
+		}
+	}
+}
+
+func TestNormalizeBlinds(t *testing.T) {
+	in := []Blind{
+		{Tick: 300, VicIdx: 1, Dur: 64, AtkIdx: 5},
+		{Tick: 100, VicIdx: 1, Dur: 96, AtkIdx: 5},  // out of order
+		{Tick: 100, VicIdx: 2, Dur: 96, AtkIdx: 5},  // same tick, another player
+		{Tick: 100, VicIdx: 1, Dur: 200, AtkIdx: 6}, // same tick and player: the longest wins
+		{Tick: 100, VicIdx: 2, Dur: 10, AtkIdx: 7},  // same tick and player, shorter: dropped
+		{Tick: 101, VicIdx: 1, Dur: 30, AtkIdx: 8},  // a tick later: another flashbang, kept
+		{Tick: 200, VicIdx: 3, Dur: 0, AtkIdx: 5},   // lasts no tick
+		{Tick: 200, VicIdx: 4, Dur: -3, AtkIdx: 5},  // negative
+		{Tick: 300, VicIdx: 2, Dur: 1, AtkIdx: -1},  // unknown thrower
+	}
+	want := []Blind{
+		{Tick: 100, VicIdx: 1, Dur: 200, AtkIdx: 6},
+		{Tick: 100, VicIdx: 2, Dur: 96, AtkIdx: 5},
+		{Tick: 101, VicIdx: 1, Dur: 30, AtkIdx: 8},
+		{Tick: 300, VicIdx: 1, Dur: 64, AtkIdx: 5},
+		{Tick: 300, VicIdx: 2, Dur: 1, AtkIdx: -1},
+	}
+	if got := normalizeBlinds(in); !reflect.DeepEqual(got, want) {
+		t.Errorf("normalizeBlinds:\n got %v\nwant %v", got, want)
+	}
+	if got := normalizeBlinds(nil); len(got) != 0 {
+		t.Errorf("normalizeBlinds(nil) = %v", got)
+	}
+}
+
+func TestBlindJSON(t *testing.T) {
+	r := Round{Flashes: []Blind{{Tick: 100, VicIdx: 2, Dur: 96, AtkIdx: -1}}}
+	var got map[string]json.RawMessage
+	b, _ := json.Marshal(r)
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got["flashes"]) != "[[100,2,96,-1]]" {
+		t.Errorf("flashes = %s", got["flashes"])
+	}
+	// A round without blind events has no key at all.
+	got = nil
+	b, _ = json.Marshal(Round{})
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["flashes"]; ok {
+		t.Errorf("empty list was written: %s", b)
+	}
+}
+
+func TestAddCsdemFlashes(t *testing.T) {
+	// Two rounds whose numbers are not their positions. Round 7 has frames up to
+	// tick 1064, round 8 up to tick 2064.
+	const src = `{
+		"players": [{"id": "111", "name": "a"}, {"id": "222", "name": "b"}, {"id": "333", "name": "c"}],
+		"rounds": [{"n": 7}, {"n": 8}],
+		"kills": [
+			{"tick": 1040, "round": 7, "killer": "0", "victim": "222"},
+			{"tick": 2050, "round": 8, "killer": "111", "victim": "333"}
+		],
+		"flashes": [
+			{"tick": 1010, "round": 7, "attacker": "111", "victim": "222", "attacker_team": 2, "victim_team": 3, "duration_ns": 1500000000},
+			{"tick": 1010, "round": 7, "attacker": "111", "victim": "111", "duration_ns": 250000000},
+			{"tick": 1039, "round": 7, "attacker": "999", "victim": "222", "duration_ns": 5000000000},
+			{"tick": 1040, "round": 7, "attacker": "111", "victim": "222", "duration_ns": 1000000000},
+			{"tick": 1050, "round": 7, "attacker": "111", "victim": "222", "duration_ns": 1000000000},
+			{"tick": 1050, "round": 7, "attacker": "111", "victim": "333", "duration_ns": 1000000},
+			{"tick": 1060, "round": 7, "attacker": "111", "victim": "999", "duration_ns": 1000000000},
+			{"tick": 1064, "round": 7, "attacker": "222", "victim": "333", "duration_ns": 1000000000},
+			{"tick": 1065, "round": 7, "attacker": "222", "victim": "333", "duration_ns": 1000000000},
+			{"tick": 1050, "round": 9, "attacker": "111", "victim": "333", "duration_ns": 1000000000},
+			{"tick": 2010, "round": 8, "attacker": "333", "victim": "222", "duration_ns": 2000000000}
+		]
+	}`
+	var m csdemMatch
+	if err := json.Unmarshal([]byte(src), &m); err != nil {
+		t.Fatal(err)
+	}
+	pidx := map[string]int{"111": 0, "222": 1, "333": 2}
+	roundIdx := map[int]int{7: 0, 8: 1}
+	alive := []PlayerState{{Idx: 0}, {Idx: 1}, {Idx: 2}}
+	newRounds := func() []Round {
+		return []Round{
+			{Num: 7, Frames: []Frame{{Tick: 1000, Players: alive}, {Tick: 1064, Players: alive}}},
+			{Num: 8, Frames: []Frame{{Tick: 2000, Players: alive}, {Tick: 2064, Players: alive}}},
+		}
+	}
+	rounds := newRounds()
+	addCsdemFlashes(&m, pidx, roundIdx, rounds)
+	want := [][]Blind{
+		{
+			{Tick: 1010, VicIdx: 1, Dur: 96, AtkIdx: 0},
+			{Tick: 1010, VicIdx: 0, Dur: 16, AtkIdx: 0},   // own flash
+			{Tick: 1039, VicIdx: 1, Dur: 320, AtkIdx: -1}, // unknown thrower, a tick before dying
+			// 1040 and 1050 on "222": already dead (also when the killer is unknown)
+			{Tick: 1050, VicIdx: 2, Dur: 0, AtkIdx: 0}, // too short: dropped by normalizeBlinds
+			// 1060: unknown victim
+			{Tick: 1064, VicIdx: 2, Dur: 64, AtkIdx: 1}, // on the last frame
+			// 1065: after the last frame; round 9: unknown round
+		},
+		{
+			{Tick: 2010, VicIdx: 1, Dur: 128, AtkIdx: 2}, // "222" died in round 7 only
+		},
+	}
+	for i := range rounds {
+		if !reflect.DeepEqual(rounds[i].Flashes, want[i]) {
+			t.Errorf("round %d:\n got %v\nwant %v", i, rounds[i].Flashes, want[i])
+		}
+	}
+
+	// A round without frames takes none, and a file without the list adds nothing.
+	rounds = newRounds()
+	rounds[0].Frames = nil
+	addCsdemFlashes(&m, pidx, roundIdx, rounds)
+	if len(rounds[0].Flashes) != 0 || len(rounds[1].Flashes) != 1 {
+		t.Errorf("round without frames: got %v and %v", rounds[0].Flashes, rounds[1].Flashes)
+	}
+	m.Flashes = nil
+	rounds = newRounds()
+	addCsdemFlashes(&m, pidx, roundIdx, rounds)
+	if rounds[0].Flashes != nil || rounds[1].Flashes != nil {
+		t.Errorf("no list: got %v and %v", rounds[0].Flashes, rounds[1].Flashes)
+	}
+}
+
+func TestAddCsdemFlashesDead(t *testing.T) {
+	// "111" is killed before the first frame and plays the round; "222" is dead in
+	// the frame at 1032 with no kill on record; "333" is killed at 1040, between
+	// two frames; "444" is in no frame.
+	const src = `{
+		"kills": [
+			{"tick": 990, "round": 1, "killer": "111", "victim": "111"},
+			{"tick": 1040, "round": 1, "killer": "111", "victim": "333"}
+		],
+		"flashes": [
+			{"tick": 1010, "round": 1, "attacker": "222", "victim": "111", "duration_ns": 1000000000},
+			{"tick": 1020, "round": 1, "attacker": "111", "victim": "222", "duration_ns": 1000000000},
+			{"tick": 1036, "round": 1, "attacker": "111", "victim": "222", "duration_ns": 1000000000},
+			{"tick": 1039, "round": 1, "attacker": "111", "victim": "333", "duration_ns": 1000000000},
+			{"tick": 1044, "round": 1, "attacker": "111", "victim": "333", "duration_ns": 1000000000},
+			{"tick": 1050, "round": 1, "attacker": "222", "victim": "111", "duration_ns": 1000000000},
+			{"tick": 1060, "round": 1, "attacker": "111", "victim": "333", "duration_ns": 1000000000},
+			{"tick": 1060, "round": 1, "attacker": "111", "victim": "444", "duration_ns": 1000000000}
+		]
+	}`
+	var m csdemMatch
+	if err := json.Unmarshal([]byte(src), &m); err != nil {
+		t.Fatal(err)
+	}
+	frame := func(tick int, flags ...int) Frame {
+		f := Frame{Tick: tick}
+		for i, fl := range flags {
+			f.Players = append(f.Players, PlayerState{Idx: i, Flags: fl})
+		}
+		return f
+	}
+	rounds := []Round{{Num: 1, FreezeEnd: 1000, Frames: []Frame{
+		frame(1000, 0, 2, 2), frame(1016, 0, 2, 2), frame(1032, 0, 3, 2), frame(1048, 0, 3, 3), frame(1064, 0, 3, 3),
+	}}}
+	addCsdemFlashes(&m, map[string]int{"111": 0, "222": 1, "333": 2, "444": 3}, map[int]int{1: 0}, rounds)
+	want := []Blind{
+		{Tick: 1010, VicIdx: 0, Dur: 64, AtkIdx: 1}, // the kill at 990 is before the round's frames
+		{Tick: 1020, VicIdx: 1, Dur: 64, AtkIdx: 0},
+		// 1036 on "222": dead in the frame at 1032
+		{Tick: 1039, VicIdx: 2, Dur: 64, AtkIdx: 0},
+		// 1044 on "333": killed at 1040, after the frame at 1032
+		{Tick: 1050, VicIdx: 0, Dur: 64, AtkIdx: 1},
+		// 1060 on "333": dead in the frame at 1048; on "444": not in the frames, so not playing
+	}
+	if !reflect.DeepEqual(rounds[0].Flashes, want) {
+		t.Errorf("got %v\nwant %v", rounds[0].Flashes, want)
+	}
+}
+
+func TestFixBlindThrowers(t *testing.T) {
+	gs := []Grenade{
+		{StartTick: 100, Type: 1, ThrowerIdx: 3},
+		{StartTick: 100, Type: 2, ThrowerIdx: 9}, // not a flashbang
+		{StartTick: 200, Type: 1, ThrowerIdx: 4},
+		{StartTick: 200, Type: 1, ThrowerIdx: 5}, // two throwers on one tick
+		{StartTick: 300, Type: 1, ThrowerIdx: -1},
+		{StartTick: 400, Type: 1, ThrowerIdx: 6},
+		{StartTick: 400, Type: 1, ThrowerIdx: 6}, // the same thrower twice
+	}
+	bs := []Blind{
+		{Tick: 100, VicIdx: 1, Dur: 64, AtkIdx: 7},  // the one flashbang on the tick wins
+		{Tick: 100, VicIdx: 2, Dur: 64, AtkIdx: -1}, // also over an unknown thrower
+		{Tick: 101, VicIdx: 1, Dur: 64, AtkIdx: 7},  // no flashbang on the tick
+		{Tick: 200, VicIdx: 1, Dur: 64, AtkIdx: 7},  // two candidates
+		{Tick: 300, VicIdx: 1, Dur: 64, AtkIdx: 7},  // unknown thrower of the flashbang
+		{Tick: 400, VicIdx: 1, Dur: 64, AtkIdx: 7},
+	}
+	want := []int{3, 3, 7, 7, 7, 6}
+	fixBlindThrowers(bs, gs)
+	for i, b := range bs {
+		if b.AtkIdx != want[i] {
+			t.Errorf("event %d: thrower %d, want %d", i, b.AtkIdx, want[i])
+		}
+	}
+	fixBlindThrowers(nil, gs)
+	fixBlindThrowers(bs, nil)
+}
+
+func TestCsdemToDemoDataFlashes(t *testing.T) {
+	m := &csdemMatch{
+		Players: []csdemPlayer{{SteamID: "111"}, {SteamID: "222"}},
+		Rounds:  []csdemRound{{Number: 3, FreezeEndTick: 1000}},
+		Flashes: []csdemFlash{
+			{Tick: 1050, Round: 3, Attacker: "111", Victim: "222", DurationNS: 2e9},
+			{Tick: 1020, Round: 3, Attacker: "222", Victim: "111", DurationNS: 5e8},
+			{Tick: 1030, Round: 3, Attacker: "222", Victim: "111", DurationNS: 1e6}, // lasts no tick
+		},
+	}
+	for i := 0; i < 5; i++ {
+		m.Frames = append(m.Frames, csdemFrame{Tick: 1000 + 16*i, Round: 3, States: []csdemPlayerState{{Idx: 0}, {Idx: 1, Flags: 2}}})
+	}
+	want := []Blind{{Tick: 1020, VicIdx: 0, Dur: 32, AtkIdx: 1}, {Tick: 1050, VicIdx: 1, Dur: 128, AtkIdx: 0}}
+	d := csdemToDemoData(m)
+	if len(d.Rounds) != 1 || !reflect.DeepEqual(d.Rounds[0].Flashes, want) {
+		t.Fatalf("got %+v, want one round with %v", d.Rounds, want)
+	}
+
+	m.Flashes = nil // a file without the list
+	d = csdemToDemoData(m)
+	if len(d.Rounds) != 1 || len(d.Rounds[0].Flashes) != 0 {
+		t.Fatalf("no list: got %+v", d.Rounds)
 	}
 }
 

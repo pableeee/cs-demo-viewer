@@ -56,8 +56,9 @@ type Round struct {
 	Bomb      []BombAction   `json:"bomb"`
 	Grenades  []Grenade      `json:"grenades"`
 	Shots     []Shot         `json:"shots"`
-	Dmg       [][2]int       `json:"dmg,omitempty"`    // per-player damage: [playerIdx, healthDamage]
-	Trails    []GrenadeTrail `json:"trails,omitempty"` // grenade throw arcs
+	Dmg       [][2]int       `json:"dmg,omitempty"`     // per-player damage: [playerIdx, healthDamage]
+	Trails    []GrenadeTrail `json:"trails,omitempty"`  // grenade throw arcs
+	Flashes   []Blind        `json:"flashes,omitempty"` // players blinded by a flashbang, in tick order
 }
 
 // Frame is one sampled tick's snapshot of all player states.
@@ -170,6 +171,22 @@ type GrenadeTrail struct {
 
 func (gt GrenadeTrail) MarshalJSON() ([]byte, error) {
 	return json.Marshal([]any{gt.StartTick, gt.EndTick, gt.Type, gt.ThrowerIdx, gt.Points})
+}
+
+// Blind is one player blinded by a flashbang, serialized as a compact JSON array:
+// [tick, victimIdx, durationTicks, attackerIdx]
+// durationTicks: how long the blindness lasts, counted from tick, at 64 ticks/s. A player
+// blinded again while still blind gets a new entry; the longest time left is what counts.
+// attackerIdx: thrower of the flashbang (-1 if unknown); it can be a teammate or the victim.
+type Blind struct {
+	Tick   int
+	VicIdx int
+	Dur    int
+	AtkIdx int
+}
+
+func (b Blind) MarshalJSON() ([]byte, error) {
+	return json.Marshal([4]int{b.Tick, b.VicIdx, b.Dur, b.AtkIdx})
 }
 
 // equipToGrenadeType maps equipment type to the Grenade type constant.
@@ -365,6 +382,8 @@ func Parse(r io.Reader) (*DemoData, error) {
 				}
 			}
 			cur.Grenades = dedupeFlashes(cur.Grenades)
+			cur.Flashes = normalizeBlinds(cur.Flashes)
+			fixBlindThrowers(cur.Flashes, cur.Grenades)
 			data.Rounds = append(data.Rounds, *cur)
 			roundsPlayed = append(roundsPlayed, played)
 		}
@@ -557,6 +576,24 @@ func Parse(r io.Reader) (*DemoData, error) {
 			X:          iround(e.Position.X),
 			Y:          iround(e.Position.Y),
 			ThrowerIdx: getIdx(e.Thrower),
+		})
+	})
+
+	// One event per blinded player. The duration is read from the player, not through
+	// e.FlashDuration(), which needs a non-nil player. Players who are already dead
+	// (the game still reports them) or not on a side are skipped.
+	p.RegisterEventHandler(func(e events.PlayerFlashed) {
+		if cur == nil || e.Player == nil || e.Player.SteamID64 == 0 || !e.Player.IsAlive() {
+			return
+		}
+		if e.Player.Team != common.TeamCounterTerrorists && e.Player.Team != common.TeamTerrorists {
+			return
+		}
+		cur.Flashes = append(cur.Flashes, Blind{
+			Tick:   p.GameState().IngameTick(),
+			VicIdx: getIdx(e.Player),
+			Dur:    blindTicks(float64(e.Player.FlashDuration)),
+			AtkIdx: getIdx(e.Attacker),
 		})
 	})
 

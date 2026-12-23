@@ -1,5 +1,7 @@
 package demo
 
+import "sort"
+
 // Clean-up steps shared by both input paths (.dem and .csdem.gz).
 
 // flashDupDist is the largest per-axis distance, in world units, between the two
@@ -30,6 +32,67 @@ func dedupeFlashes(gs []Grenade) []Grenade {
 		}
 	}
 	return out
+}
+
+// tickRate is the tick rate, in ticks per second, that every tick count assumes.
+const tickRate = 64
+
+// blindTicks converts a blindness duration in seconds to ticks.
+func blindTicks(seconds float64) int {
+	return iround(seconds * tickRate)
+}
+
+// normalizeBlinds cleans one round's blind events: it drops those that last no
+// whole tick, keeps only the longest of several for the same player on the same
+// tick, and returns them in tick order. Events on different ticks are always
+// kept, however close: they are separate flashbangs.
+func normalizeBlinds(bs []Blind) []Blind {
+	out := bs[:0]
+	for _, b := range bs {
+		if b.Dur <= 0 {
+			continue
+		}
+		dup := false
+		for i := range out {
+			if out[i].Tick == b.Tick && out[i].VicIdx == b.VicIdx {
+				if b.Dur > out[i].Dur {
+					out[i].Dur, out[i].AtkIdx = b.Dur, b.AtkIdx
+				}
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, b)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Tick < out[j].Tick })
+	return out
+}
+
+// fixBlindThrowers sets the thrower of each blind event to the thrower of the
+// flashbang that went off on the same tick, when the round's grenades (already
+// without repeats) name exactly one. The thrower that comes with a blind event
+// is the one of the oldest flashbang the source believed to be in the air, and
+// that can fall a flashbang behind for the rest of a round; the detonation
+// carries its own thrower. With no detonation on the tick, or several by
+// different players, the event is left as it is.
+func fixBlindThrowers(bs []Blind, gs []Grenade) {
+	for i := range bs {
+		thrower, n := -1, 0
+		for _, g := range gs {
+			if g.Type != 1 || g.StartTick != bs[i].Tick {
+				continue
+			}
+			if n == 0 || g.ThrowerIdx != thrower {
+				n++
+			}
+			thrower = g.ThrowerIdx
+		}
+		if n == 1 && thrower >= 0 {
+			bs[i].AtkIdx = thrower
+		}
+	}
 }
 
 func iabs(v int) int {

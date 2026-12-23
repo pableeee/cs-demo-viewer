@@ -138,11 +138,20 @@ right after clicking a button or dragging the timeline.
 
 **Players**
 - Color-coded dots: blue = CT, orange = T
+- **Health** is how full the dot is: the side color fills it from the bottom up to the
+  player's HP and the rest is dark, inside an outline in the side color. The right panel
+  still shows the exact number
+- **Blinded** players: the fill turns white when a flashbang blinds the player and fades
+  back to the side color as the blindness wears off. Only a long blindness (2.5 s or more
+  left) is fully white; a short or nearly spent one is just a lighter tint. Fill level and
+  fill color read together: a half-full white dot is a blinded player at half health. The
+  dark part turns grey in step with the white, so a blinded player with almost no health
+  left still stands out
 - Direction indicator line (facing direction)
 - Name label above each dot (truncated at 9 chars)
 - Shoot flash: expanding ring briefly appears when a player fires
 - C4 carrier badge: small yellow square on the carrier's dot
-- Dead players shown as dimmed dots
+- Dead players shown as a grey `✕`
 
 **Bomb (C4)**
 - Visible at all times once dropped or picked up
@@ -190,13 +199,24 @@ A single `.html` file, typically 2–5 MB. Everything is embedded:
 - All demo data as a JSON blob injected into the `<script>` tag
 - No external requests at runtime
 
+Each round carries, besides its frames, kills, bomb events, grenades, shots and throw arcs,
+the list of players blinded by a flashbang as `flashes`: compact arrays
+`[tick, victimIdx, durationTicks, attackerIdx]`. `durationTicks` is how long the blindness
+lasts from `tick` at 64 ticks/s, and `attackerIdx` is the thrower (`-1` if unknown), who can
+be a teammate or the victim. The key is omitted when nobody was blinded in the round. Both
+inputs give the list the same meaning: with `.dem` it comes from the demo's blind events,
+with `.csdem.gz` from the file's own list (a file without one just shows nobody blinded).
+Players already dead when the flashbang goes off are left out, and the thrower is taken
+from the flashbang that went off on that tick when there is exactly one. See
+[docs/design.md](docs/design.md) for the full data format.
+
 ## Architecture
 
 ```
 cmd/demoview/main.go          CLI: flag parsing, file I/O
 internal/demo/parser.go       .dem → DemoData (uses demoinfocs-golang v5)
 internal/demo/unified_reader.go .csdem.gz → DemoData
-internal/demo/normalize.go    clean-up shared by both inputs (teams, side swaps, score, repeated flashes)
+internal/demo/normalize.go    clean-up shared by both inputs (teams, side swaps, score, repeated flashes, blind events)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → HTML
 internal/viewer/template.html self-contained HTML/JS viewer

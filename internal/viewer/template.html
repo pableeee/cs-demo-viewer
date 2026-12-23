@@ -256,11 +256,20 @@ const SH_TICK=0, SH_PIDX=1;
 const TR_ST=0, TR_ET=1, TR_TYPE=2, TR_THROWER=3, TR_PTS=4;
 const TR_PT_T=0, TR_PT_X=1, TR_PT_Y=2;
 
+// Blind array: [tick, victimIdx, durationTicks, attackerIdx]; the round's list may be missing
+const FL_TICK=0, FL_VIC=1, FL_DUR=2, FL_ATK=3;
+
 // ── Constants ─────────────────────────────────────────────────────────────────
 const RADAR_SIZE        = 1024;
 const SAMPLE_FPS        = 4;
 const CT_COLOR          = '#4fc3f7';
 const T_COLOR           = '#ff9800';
+const CT_RGB            = [79, 195, 247];  // CT_COLOR and T_COLOR as channels, to blend with white
+const T_RGB             = [255, 152, 0];
+const HP_EMPTY_RGB      = [22, 27, 34];    // part of a player dot emptied by lost health
+const BLIND_FILL_RGB    = [255, 255, 255]; // filled part of the dot of a fully blinded player
+const BLIND_EMPTY_RGB   = [139, 148, 158]; // emptied part of the dot of a fully blinded player
+const BLIND_FULL_TICKS  = 160;             // blindness left (2.5 s) from which a player dot is fully white
 const DEAD_COLOR        = '#555';
 const PLAYER_R          = 8;
 const DIR_LEN           = 18;
@@ -440,6 +449,33 @@ function interpPlayers(round, fp) {
       ps1[PS_YAW], ps1[PS_WEP], ps1[PS_UTIL], ps1[PS_MONEY],
     ];
   });
+}
+
+// Ticks of blindness a player has left at a tick. A new flash on a player who is still
+// blind never shortens what is left.
+function blindLeft(round, pidx, tick) {
+  let left = 0;
+  for (const f of round.flashes || []) {
+    if (f[FL_VIC] !== pidx || f[FL_TICK] > tick) continue;
+    left = Math.max(left, f[FL_TICK] + f[FL_DUR] - tick);
+  }
+  return left;
+}
+
+// Colours of a player dot. The filled part is the team colour and turns white while the
+// player is blind; the emptied part is dark and turns grey, so that a blinded player with
+// hardly any health is still told apart. Both grow evenly with the blindness left, up to
+// BLIND_FULL_TICKS, so a short or nearly spent blindness shows only as a tint.
+function dotFill(team, left) {
+  return blindMix(team === 'CT' ? CT_RGB : T_RGB, BLIND_FILL_RGB, left);
+}
+function dotEmpty(left) {
+  return blindMix(HP_EMPTY_RGB, BLIND_EMPTY_RGB, left);
+}
+function blindMix(from, to, left) {
+  const w = Math.max(0, Math.min(1, left / BLIND_FULL_TICKS));
+  const c = from.map((v, i) => Math.round(v + (to[i] - v) * w));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
 
 function currentTick(round, fp) {
@@ -708,14 +744,29 @@ function renderScene() {
     ctx.lineTo(cx + Math.cos(yawRad)*dLen, cy - Math.sin(yawRad)*dLen);
     ctx.stroke();
 
-    // Circle
+    // Circle: filled from the bottom up to the player's health, white while blind
     const color = team === 'CT' ? CT_COLOR : T_COLOR;
+    const hpF   = Math.max(0, Math.min(1, ps[PS_HP] / 100));
+    const blind = blindLeft(round, ps[PS_IDX], tick);
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle   = color;
+    ctx.fillStyle   = dotEmpty(blind);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-    ctx.lineWidth   = Math.max(1, sc);
+    // Dark edge under the outline, so that overlapping dots of one team stay apart
+    ctx.strokeStyle = 'rgba(13,17,23,0.75)';
+    ctx.lineWidth   = lw + 2;
+    ctx.stroke();
+    if (hpF > 0) {
+      const a = Math.acos(1 - 2 * hpF);  // half-angle of the filled segment
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, Math.PI / 2 - a, Math.PI / 2 + a);
+      ctx.fillStyle = dotFill(team, blind);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth   = lw;
     ctx.stroke();
 
     // C4 carrier indicator

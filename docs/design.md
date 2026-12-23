@@ -43,7 +43,7 @@ for each relevant event type and drives them with a `ParseNextFrame()` loop.
 |---|---|
 | `RoundStart` | Create new `cur`, reset per-round state |
 | `RoundFreezetimeEnd` | Set `freezeEndTick`, store in `cur.FreezeEnd` |
-| `RoundEnd` | Set winner, mark the stored rounds this one replaces as `void`, capture final frame, drop repeated flashes, append round if ≥5 frames |
+| `RoundEnd` | Set winner, mark the stored rounds this one replaces as `void`, capture final frame, drop repeated flashes, clean the blind events and fix their throwers, append round if ≥5 frames |
 | `Kill` | Append kill with per-round damage from `roundVicDmg`, update match stats |
 | `PlayerHurt` | Accumulate `roundVicDmg`, append to `cur.Dmg`, accumulate match DMG stat |
 | `BombPlantBegin` | Action 0: record player position as bomb position, site from event |
@@ -56,6 +56,7 @@ for each relevant event type and drives them with a `ParseNextFrame()` loop.
 | `SmokeStart` | Fixed-duration grenade (type 4=CT, 5=T), `EndTick = tick + 1152` (~18 s) |
 | `HeExplode` | Instant grenade (type 2), `EndTick = 0` |
 | `FlashExplode` | Instant grenade (type 1), `EndTick = 0`. Fires twice per flashbang; the repeat is dropped at `RoundEnd` |
+| `PlayerFlashed` | Append a `Blind` to `cur.Flashes`: tick, victim, duration from the victim's `FlashDuration` (seconds → ticks), thrower. Fires once per blinded player. Skipped when the victim is nil, has no SteamID, is already dead or is not on a side |
 | `InfernoStart` | Fixed-duration grenade (type 3), `EndTick = tick + 448` (~7 s); position from `e.Inferno.Entity.Position()`, thrower from `e.Inferno.Thrower()` |
 | `GrenadeProjectileThrow` | Record `pendingThrows[uid]` |
 | `GrenadeProjectileDestroy` | Build `GrenadeTrail` from `Trajectory`, subsample to ≤80 points, store it in the round of the throw (the projectile can outlive that round) |
@@ -95,6 +96,19 @@ viewer sees one meaning for the data whatever the input:
 - **Repeated flashes** (`dedupeFlashes`): each flashbang detonation is reported twice.
   Within a round, a flash by the same thrower on the same tick at practically the same
   spot as an earlier one is dropped.
+- **Blind events** (`normalizeBlinds`): events that last no whole tick are dropped, of
+  several for the same player on the same tick only the longest is kept, and the list is
+  put in tick order. Neither input is known to repeat a blind event, so the second rule is
+  only a guard. Events on different ticks are never merged, however close: flashbangs do go
+  off a tick apart.
+- **Blind throwers** (`fixBlindThrowers`): the thrower that comes with a blind event is the
+  one of the oldest flashbang the source believed to be in the air. That bookkeeping can
+  fall a flashbang behind, and then every blind event for the rest of the round names the
+  previous thrower. The detonation in the round's grenades carries its own thrower, and
+  blind events share its tick, so after the repeated flashes are dropped each blind event
+  takes the thrower of the flash detonation on its tick when there is exactly one known
+  thrower there. With no detonation on the tick, or several by different players, the
+  event keeps the thrower it came with.
 - **Teams, side swaps and score** (`normalizeScores`): the side of every player in every
   round is the majority of the side bit over the round's frames. Players who share a side
   form a team; each round then tells which team plays CT by majority vote of its players,
@@ -111,6 +125,18 @@ reads the game's count of rounds played; the rounds stored earlier with a count 
 lower are marked `void`, since the round that just ended replaces them. `.csdem.gz` does not
 carry that count, so there such rounds are still counted unless they have half the players or
 fewer.
+
+`.csdem.gz` only: the file has its own list of blind events for the whole match, with the
+round number, the two players as SteamIDs and the duration in nanoseconds.
+`addCsdemFlashes` gives it the meaning of the `.dem` events: the round is found by its
+number, the players by SteamID (an unknown thrower becomes `-1`), and the duration is
+converted to ticks. The file also lists players who were already dead or not playing, which
+the `.dem` path skips, so an entry is dropped unless the victim is alive in the round's last
+frame at or before its tick, and also when a kill on them falls between that frame and the
+entry (frames are 16 ticks apart). A kill from before that frame does not count by itself:
+a player can be killed before the freeze time ends and still play the round. Entries after
+the round's last frame, or with an unknown round or victim, are dropped too. A file without
+the list gives rounds with no blind events.
 
 `.csdem.gz` only: the thrower stored with a molotov fire is unreliable, so
 `fixMolotovThrowers` takes it from the molotov trail that ends on the tick and at the place
@@ -193,7 +219,8 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
   "grenades": [ ... ],
   "shots":    [ ... ],
   "dmg":      [ ... ],
-  "trails":   [ ... ]
+  "trails":   [ ... ],
+  "flashes":  [ ... ]
 }
 ```
 
@@ -208,6 +235,9 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
   or fewer (restart, broken recording) or, with `.dem` input, taken back by the game and played
   again. The viewer neither numbers it nor shows its winner in the round strip
 - `fe`: freeze-end tick; used for round-elapsed-time display and frame sampling start
+- `flashes`: the players blinded by a flashbang in this round (see `Blind`), in tick order.
+  Omitted when there are none; the viewer reads a missing list as nobody blinded, so HTML
+  data written before the list existed still loads
 
 ### `Frame`
 
@@ -312,6 +342,29 @@ Used to drive the muzzle-flash ring on firing players.
 - Points: up to 80 `[tickOffset, worldX, worldY]` triples, subsampled from
   `Trajectory2`. `tickOffset` is `time.Duration.Seconds() * 64` — elapsed ticks
   from throw, not absolute game ticks.
+
+### `Blind` — compact 4-element array
+
+```
+[tick, victimIdx, durationTicks, attackerIdx]
+```
+
+One entry of a round's `flashes`: a player blinded by a flashbang.
+
+| Field | Description |
+|---|---|
+| `tick` | Game tick at which the player was blinded |
+| `victimIdx` | Blinded player's index in `players`. Always alive and on a side at `tick` |
+| `durationTicks` | How long the blindness lasts, counted from `tick`, at 64 ticks/s. Always > 0 |
+| `attackerIdx` | Index of the player who threw the flashbang, `-1` if unknown. It can be a teammate of the victim or the victim |
+
+A flashbang that blinds three players gives three entries on the same tick. A player who is
+blinded again while still blind gets a new entry whose duration is normally at least what
+was left of the earlier one; the viewer takes the longest time left over all entries that
+have started, so it does not depend on that. The thrower is that of the flashbang that went
+off on `tick` when the round's grenades name exactly one (see `fixBlindThrowers`); when two
+flashbangs by different players go off on the same tick it is whichever the source named,
+which can be the wrong one of the two.
 
 ### `Dmg` — array of `[2]int`
 
@@ -512,7 +565,19 @@ Each frame is rendered in this order (painter's algorithm — later items appear
 6. Bomb marker (`B` text circle)
 7. Kill flash markers (expanding ring at kill positions)
 8. Players (alive, then dead — dead drawn first so alive appear on top)
-   - For each alive player: direction line → circle → name label → shoot flash ring → C4 badge
+   - For each alive player: direction line → circle → C4 badge → shoot flash ring → name label
+   - The circle is a dark disc with a dark edge, then the health fill, then the outline in
+     the side color. The fill is the circular segment from the bottom up to `hp`% of the
+     height. Its color is the side color blended towards white by `left / BLIND_FULL_TICKS`
+     (capped at 1), where `left` is the blindness the player has left at the current tick:
+     the largest `tick + durationTicks − now` over the round's `flashes` for that player
+     that have started. The dark disc is blended towards a mid grey by the same weight, so
+     that blindness also shows when the fill is only a sliver; white over grey still gives
+     the health level. Being a function of the current tick only, it is right after
+     scrubbing in either direction. `hp` is the value of the keyframe being approached,
+     the same one the right panel shows; dead players are drawn as before
+   - Stacked rounds mode draws neither: its dots carry the round number and their outline
+     is the round result, and a dark dot there already means "on the other level"
 9. Kill feed (DOM overlay, not canvas)
 10. Tooltip (DOM overlay)
 
@@ -605,6 +670,7 @@ Lower level Z thresholds:
 | `MOLOTOV_WORLD_R` | 120 | Molotov world-unit radius |
 | `GREN_FADE_TICKS` | 64 | HE/flash display duration (1 s at 64 tick/s) |
 | `SHOOT_FLASH_TICKS` | 12 | Muzzle flash ring duration (~0.19 s) |
+| `BLIND_FULL_TICKS` | 160 | Blindness left (2.5 s) from which a player dot is fully white |
 | `BOMB_FLASH_PERIOD` | 32 | Bomb blink period when planting (~0.5 s) |
 | `TRAIL_FADE_TICKS` | 96 | Grenade trail fade duration after landing (~1.5 s) |
 | `STACK_TAIL_TICKS` | 224 | Stacked rounds: path kept behind each dot (3.5 s) |

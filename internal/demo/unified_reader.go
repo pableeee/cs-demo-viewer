@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 )
 
 // ── Local structs matching the .csdem.gz JSON schema ─────────────────────────
@@ -29,6 +30,7 @@ type csdemMatch struct {
 	Grenades []csdemGrenade `json:"grenades"`
 	Trails   []csdemTrail   `json:"trails"`
 	Shots    []csdemShot    `json:"shots"`
+	Flashes  []csdemFlash   `json:"flashes"` // may be absent
 }
 
 type csdemPlayer struct {
@@ -139,6 +141,15 @@ type csdemShot struct {
 	Tick  int `json:"tick"`
 	Round int `json:"round"`
 	Idx   int `json:"i"`
+}
+
+// csdemFlash is one player blinded by a flashbang.
+type csdemFlash struct {
+	Tick       int    `json:"tick"`
+	Round      int    `json:"round"`    // round number, as in csdemRound.Number
+	Attacker   string `json:"attacker"` // SteamID as string
+	Victim     string `json:"victim"`
+	DurationNS int64  `json:"duration_ns"`
 }
 
 // ── LoadUnified ───────────────────────────────────────────────────────────────
@@ -281,6 +292,8 @@ func csdemToDemoData(m *csdemMatch) *DemoData {
 		}
 	}
 
+	addCsdemFlashes(m, pidx, roundIdx, data.Rounds)
+
 	// Bombs → Rounds[].Bomb
 	for _, b := range m.Bombs {
 		ri, ok := roundIdx[b.Round]
@@ -366,11 +379,81 @@ func csdemToDemoData(m *csdemMatch) *DemoData {
 	for i := range data.Rounds {
 		fixMolotovThrowers(&data.Rounds[i])
 		data.Rounds[i].Grenades = dedupeFlashes(data.Rounds[i].Grenades)
+		data.Rounds[i].Flashes = normalizeBlinds(data.Rounds[i].Flashes)
+		fixBlindThrowers(data.Rounds[i].Flashes, data.Rounds[i].Grenades)
 	}
 	// The stored scores are per side and taken after the round; recompute them.
 	normalizeScores(data)
 
 	return data
+}
+
+// addCsdemFlashes fills Rounds[].Flashes from the match's blind events, giving them
+// the meaning they have with .dem input. The file also lists players who were
+// already dead and flashbangs that went off after the round's last frame; both
+// are left out, as are entries with an unknown victim or round. rounds must
+// already hold its frames. A file without the list adds nothing.
+func addCsdemFlashes(m *csdemMatch, pidx map[string]int, roundIdx map[int]int, rounds []Round) {
+	if len(m.Flashes) == 0 {
+		return
+	}
+	// Ticks of the kills on each player in each round, from every kill in the
+	// file (also those with an unknown killer).
+	type roundVictim struct {
+		round  int
+		victim string
+	}
+	killed := make(map[roundVictim][]int, len(m.Kills))
+	for _, k := range m.Kills {
+		key := roundVictim{k.Round, k.Victim}
+		killed[key] = append(killed[key], k.Tick)
+	}
+	for _, f := range m.Flashes {
+		ri, ok := roundIdx[f.Round]
+		if !ok {
+			continue
+		}
+		vi, ok := pidx[f.Victim]
+		if !ok {
+			continue
+		}
+		r := &rounds[ri]
+		n := len(r.Frames)
+		if n == 0 || f.Tick > r.Frames[n-1].Tick {
+			continue
+		}
+		// Already dead: the last frame at or before the entry does not have the
+		// victim alive, or a kill falls between that frame and the entry. Kills
+		// before that frame do not count by themselves: a player can be killed
+		// before the freeze time ends and still play the round. An entry before
+		// the first frame has only kills to go by.
+		dead, from := false, 0
+		if i := sort.Search(n, func(i int) bool { return r.Frames[i].Tick > f.Tick }) - 1; i >= 0 {
+			dead, from = true, r.Frames[i].Tick
+			for _, ps := range r.Frames[i].Players {
+				if ps.Idx == vi {
+					dead = ps.Flags&1 != 0
+					break
+				}
+			}
+		}
+		for _, t := range killed[roundVictim{f.Round, f.Victim}] {
+			dead = dead || (t >= from && t <= f.Tick)
+		}
+		if dead {
+			continue
+		}
+		ai, ok := pidx[f.Attacker]
+		if !ok {
+			ai = -1
+		}
+		r.Flashes = append(r.Flashes, Blind{
+			Tick:   f.Tick,
+			VicIdx: vi,
+			Dur:    blindTicks(float64(f.DurationNS) / 1e9),
+			AtkIdx: ai,
+		})
+	}
 }
 
 // molotovTrailDist is the largest distance, in world units, between the last

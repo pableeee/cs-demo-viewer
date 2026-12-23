@@ -5,6 +5,15 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **Health and blindness on the player dot** — in the single-round view a dot is now filled
+  with its side color from the bottom up to the player's HP, the rest dark, and its fill
+  turns white while the player is blinded by a flashbang, fading back as the blindness
+  wears off (fully white only with 2.5 s or more left); the dark part turns grey with it,
+  so blindness also shows on a player with almost no health. No icon or number is added. Round
+  data gains `flashes`, the players blinded in the round as
+  `[tick, victimIdx, durationTicks, attackerIdx]`, read from the demo's blind events with
+  `.dem` input and from the file's own list with `.csdem.gz`, with the same meaning for
+  both. Stacked rounds mode is unchanged. (2026-12-21)
 - **Stacked rounds mode** — one player on one side in every round at once, on a shared
   clock that starts at each round's freeze end, to compare positions, routes, timings and
   utility across a match. The `Stack` button / `S` asks for a player (click their row in
@@ -23,6 +32,8 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
   jumps straight to that round; the ◀ ▶ arrows still work. (2026-09-10)
 
 ### Changed
+- The outline of a player dot is now in the side color, over a thin dark edge, instead of
+  white. (2026-12-21)
 - Player name labels on the map are now truncated by rendered width instead of character
   count, so names made of very wide glyphs no longer stretch across the map. The hover
   tooltip also has a maximum width. (2026-12-19)
