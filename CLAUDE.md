@@ -38,7 +38,9 @@ The viewer's Upper/Lower toggle shows the appropriate level.
 
 ```
 cmd/demoview/main.go          entry point, flag parsing
-internal/demo/parser.go       demo → DemoData (demoinfocs-golang v5)
+internal/demo/parser.go       .dem → DemoData (demoinfocs-golang v5)
+internal/demo/unified_reader.go .csdem.gz → DemoData
+internal/demo/normalize.go    clean-up shared by both inputs (teams, side swaps, score, flashes)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → self-contained HTML
 internal/viewer/template.html HTML/JS viewer (injected with JSON data)
@@ -47,12 +49,30 @@ internal/maps/overviews/*.png pre-extracted radar images (from CS2 VPK)
 
 ## JSON data format (embedded in HTML)
 
-PlayerState is a compact 7-element array: `[idx, flags, hp, x, y, z, yaw]`
-- flags: 0=CT+alive, 1=CT+dead, 2=T+alive, 3=T+dead
-- x, y, z: world coordinates (integer)
-- yaw: degrees (integer)
+Full reference: `docs/design.md`. Compact arrays:
 
-Kill is a 9-element array: `[tick, atkIdx, vicIdx, weapon, hs(0/1), atkX, atkY, vicX, vicY]`
+PlayerState is a 10-element array: `[idx, flags, hp, x, y, z, yaw, weapon, utility, money]`
+- flags bits: 0=dead, 1=T (else CT), 2=bomb carrier, 3=has kevlar, 4=has helmet
+  (so the low two bits are 0=CT+alive, 1=CT+dead, 2=T+alive, 3=T+dead)
+- x, y, z: world coordinates (integer); yaw: degrees (integer)
+- weapon: active weapon name; utility bits: 0=smoke, 1=HE, 2-3=flash count (0-2), 4=molotov/incendiary, 5=decoy
+
+Kill is a 15-element array: `[tick, atkIdx, vicIdx, weapon, hs, atkX, atkY, vicX, vicY, assisterIdx, flashAssist, noScope, throughSmoke, attackerBlind, wallbang]`
+- flag fields are 0/1; assisterIdx is -1 if there is no assist
+
+Grenade is a 6-element array: `[startTick, endTick, type, x, y, throwerIdx]`
+- type: 0=smoke, 1=flash, 2=HE, 3=molotov, 4=smoke-CT, 5=smoke-T; endTick=0 means instant
+
+GrenadeTrail: `[startTick, endTick, type, throwerIdx, [[tickOffset, x, y], ...]]`
+
+Blind (round key `flashes`, omitted when empty) is a 4-element array: `[tick, victimIdx, durationTicks, attackerIdx]`
+- durationTicks at 64 ticks/s; attackerIdx is the flashbang's thrower, -1 if unknown
+
+BombAction: `[tick, action, x, y, site]`; Shot: `[tick, playerIdx]`
+
+Round also carries `cts` / `ts` (rounds won at round start by the team playing each side)
+and the optional flags `swap` (teams changed sides before this round), `knife` and `void`
+(not part of the result); knife and void rounds are not numbered or counted.
 
 ## Sampling
 
