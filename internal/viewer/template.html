@@ -115,6 +115,7 @@ canvas.ghost-hover{cursor:pointer !important}
 .stk-views .mode-btn{flex:1}
 .stk-views .mode-btn:first-child{border-radius:4px 0 0 4px}
 .stk-views .mode-btn:last-child{border-radius:0 4px 4px 0;border-left:none}
+body.stack-util #tooltip{white-space:normal;width:max-content}
 /* Utility view of the mode: no playback, the timeline is the round-time window */
 #util-kinds,#util-win{display:none}
 body.stack-util #util-kinds{display:flex}
@@ -351,6 +352,8 @@ const STACK_SEEK_TICKS = 128;  // ◀ ▶ step (2 s)
 const STACK_NADE_R     = 150;  // max world distance from a throw's resting point to its effect
 const UTIL_LEAD_TICKS  = 128;  // a throw opens its round this long before the release (2 s)
 const UTIL_HIT_PX      = 7;    // how close to a throw line the pointer has to be
+const UTIL_GROUP_R     = 80;   // throws landing this close to one another's centre are a repeat
+const UTIL_GROUP_MIN   = 3;    // rounds a repeat needs to get a number
 const stack = {
   on: false, pidx: -1, side: 'CT',
   view: 'rounds',  // 'rounds' (ghosts on the shared clock) or 'util' (every throw at once, no clock)
@@ -362,6 +365,7 @@ const stack = {
   // len after rounds are switched off, so that it comes back when they are switched on again:
   // read it through stackT().
   t: 0, len: 0,
+  groups: [],      // repeated throws as last drawn in the utility view
   hits: [],        // ghosts and death marks of the last frame, for hover and click
   stateEls: [],    // state cell of each row of the round list, parallel to tracks
   down: null,      // last mousedown position, to tell a click from a pan
@@ -1437,6 +1441,7 @@ function renderStack() {
 
 // ── Utility view ──────────────────────────────────────────────────────────────
 // Second view of the mode: every grenade the player threw in the rounds shown, at once.
+const UTIL_BADGE_FONT = 'bold 11px system-ui,sans-serif';
 const UTIL_KINDS = [['smoke', 'Smoke'], ['flash', 'Flash'], ['he', 'HE'], ['molotov', 'Molotov']];
 
 function setStackView(view) {
@@ -1539,6 +1544,70 @@ function utilHitAt(x, y) {
   return best;
 }
 
+// Throws of one kind that land on the same spot in several rounds, given the entries of
+// stack.hits. Takes the spot with most rounds, removes its throws and goes on with the rest.
+// Where they were thrown from does not matter, except for the level.
+function utilGroups(hits) {
+  const out = [], near = (a, b) =>
+    Math.hypot(a.n.eff.x - b.n.eff.x, a.n.eff.y - b.n.eff.y) <= UTIL_GROUP_R;
+  for (const [kind, label] of UTIL_KINDS) for (const other of [false, true]) {
+    let left = hits.filter(h => h.n.eff && h.n.eff.kind === kind && !!h.other === other);
+    for (;;) {
+      let best = null, bestN = UTIL_GROUP_MIN - 1;
+      for (const c of left) {
+        const items = left.filter(h => near(c, h));
+        const n = new Set(items.map(h => h.tr.ri)).size;
+        if (n > bestN || (best && n === bestN && items.length > best.length)) { best = items; bestN = n; }
+      }
+      if (!best) break;
+      left = left.filter(h => !best.includes(h));
+      const mean = k => best.reduce((a, h) => a + h.n.eff[k], 0) / best.length;
+      const [x, y] = w2c(mean('x'), mean('y'));
+      const g = { items: best, label, other, x, y, lasting: best[0].lasting,
+        rounds: [...new Set(best.map(h => h.tr))] };
+      g.rad = g.lasting ? best[0].rad : Math.max(...best.map(h => {
+        const [hx, hy] = h.line[h.line.length - 1];
+        return Math.hypot(hx - x, hy - y) + h.rad;
+      }));
+      for (const h of best) h.group = g;
+      out.push(g);
+    }
+  }
+  return out;
+}
+
+// Gives each group a box for its number, beside the landing spot and clear of the others.
+function utilPlaceBadges(groups) {
+  ctx.font = UTIL_BADGE_FONT;
+  const bh = 16, put = [];
+  for (const g of groups) {
+    g.text = '×' + g.rounds.length;
+    const bw = Math.ceil(ctx.measureText(g.text).width) + 8, r = g.rad + 2;
+    const spots = [[g.x + r, g.y - bh / 2], [g.x - r - bw, g.y - bh / 2],
+                   [g.x - bw / 2, g.y - r - bh], [g.x - bw / 2, g.y + r]];
+    for (let i = 1; i < 8; i++) spots.push([g.x + r, g.y - bh / 2 + i * (bh + 2)]);
+    const free = ([x, y]) => put.every(b => x >= b.x + b.w || x + bw <= b.x || y >= b.y + b.h || y + bh <= b.y);
+    const [x, y] = spots.find(free) || spots[0];
+    g.box = { x, y, w: bw, h: bh };
+    put.push(g.box);
+  }
+}
+
+function utilGroupAt(x, y) {
+  return stack.groups.find(({ box: b }) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || null;
+}
+
+// Leave on only the rounds of a repeated throw; if that is already so, switch all back on.
+function utilIsolate(g) {
+  const keep = new Set(g.rounds.map(tr => tr.ri));
+  const done = stackShown().every(tr => keep.has(tr.ri));
+  for (const tr of stack.tracks) {
+    if (done || keep.has(tr.ri)) stack.off.delete(tr.ri); else stack.off.add(tr.ri);
+  }
+  stackRefresh();
+  render();
+}
+
 function renderUtil() {
   if (!radarReady) return;
   const sz = canvas.width;
@@ -1561,15 +1630,31 @@ function renderUtil() {
       other: DEMO.has_lower && (stackZAt(tr, n.st) < DEMO.lower_z_max) !== showLower,
     };
   });
-  const hit = mousePos && !drawMode ? utilHitAt(mousePos.x, mousePos.y) : null;
+  stack.groups = utilGroups(stack.hits);
+  utilPlaceBadges(stack.groups);
+  // A number is on top of everything, so it goes before the throws under it.
+  const point = mousePos && !drawMode;
+  const hitG = point ? utilGroupAt(mousePos.x, mousePos.y) : null;
+  const hit = point && !hitG ? utilHitAt(mousePos.x, mousePos.y) : null;
+  const alpha = (top, other) => top ? 1 : (hit || hitG ? 0.2 : 1) * (other ? 0.3 : 0.85);
 
   ctx.save();
   ctx.lineJoin = 'round';
+  // Smoke or fire at its real size.
+  const effect = (x, y, r, type, top) => {
+    const [fill, edge] = STACK_FX_RGB[type] || STACK_FX_RGB[GT_SMOKE];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${fill},${top ? 0.35 : 0.16})`;
+    ctx.strokeStyle = `rgb(${edge})`;
+    ctx.fill();
+    ctx.stroke();
+  };
   const draw = h => {
     const { n, line } = h;
     const [ex, ey] = line[line.length - 1];
-    const top = h === hit;
-    ctx.globalAlpha = top ? 1 : (hit ? 0.2 : 1) * (h.other ? 0.3 : 0.85);
+    const top = h === hit || (hitG && h.group === hitG);
+    ctx.globalAlpha = alpha(top, h.other);
     ctx.strokeStyle = ctx.fillStyle = TRAIL_COLORS[n.type] || TRAIL_COLORS[0];
     ctx.lineWidth = top ? lw * 1.8 : lw;
     ctx.beginPath();
@@ -1581,26 +1666,52 @@ function renderUtil() {
       ctx.fill();
       return;
     }
-    ctx.arc(ex, ey, h.rad, 0, Math.PI * 2);
     if (h.lasting) {
-      const [fill, edge] = STACK_FX_RGB[n.eff.type] || STACK_FX_RGB[GT_SMOKE];
-      ctx.fillStyle = `rgba(${fill},${top ? 0.35 : 0.16})`;
-      ctx.strokeStyle = `rgb(${edge})`;
-    } else {
-      ctx.fillStyle = 'rgba(13,17,23,0.55)';
+      if (h.group && h !== hit) return;  // its group has one circle for all
+      effect(ex, ey, h.rad, n.eff.type, top);
+      return;
     }
+    ctx.arc(ex, ey, h.rad, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(13,17,23,0.55)';
     ctx.fill();
     ctx.stroke();
   };
-  for (const h of stack.hits) if (h !== hit) draw(h);
+  const drawGroup = g => {
+    const top = g === hitG;
+    ctx.globalAlpha = alpha(top, g.other);
+    ctx.lineWidth = top ? lw * 1.8 : lw;
+    if (g.lasting) effect(g.x, g.y, g.rad, g.items[0].n.eff.type, top);
+  };
+  for (const h of stack.hits) if (h !== hit && !(hitG && h.group === hitG)) draw(h);
+  for (const g of stack.groups) if (g !== hitG) drawGroup(g);
+  if (hitG) { hitG.items.forEach(draw); drawGroup(hitG); }
   if (hit) draw(hit);
+  // Numbers: how many rounds repeat the throw, in the colour of its type.
+  ctx.font = UTIL_BADGE_FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const g of stack.groups) {
+    const { x, y, w, h } = g.box;
+    ctx.globalAlpha = g === hitG || (!hit && !hitG && !g.other) ? 1 : 0.45;
+    ctx.fillStyle = 'rgba(13,17,23,0.85)';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = TRAIL_COLORS[g.items[0].n.type] || TRAIL_COLORS[0];
+    ctx.fillText(g.text, x + w / 2, y + h / 2 + 0.5);
+  }
   ctx.restore();
 
-  canvas.classList.toggle('ghost-hover', !!hit);
-  if (hit) {
-    const kind = NADE_TR_CAT[hit.n.type];
-    tooltip.textContent = 'Round ' + hit.tr.num + ' · ' +
-      UTIL_KINDS.find(k => k[0] === kind)[1] + ' · ' + stackClock(Math.max(0, hit.n.st));
+  canvas.classList.toggle('ghost-hover', !!(hit || hitG));
+  if (hit || hitG) {
+    if (hitG) {
+      const st = hitG.items.map(h => Math.max(0, h.n.st));
+      const a = stackClock(Math.min(...st)), b = stackClock(Math.max(...st));
+      tooltip.textContent = hitG.label + ' ' + hitG.text + ' · rounds ' +
+        hitG.rounds.map(tr => tr.num).join(', ') + ' · ' + (a === b ? a : a + ' – ' + b);
+    } else {
+      const kind = NADE_TR_CAT[hit.n.type];
+      tooltip.textContent = 'Round ' + hit.tr.num + ' · ' +
+        UTIL_KINDS.find(k => k[0] === kind)[1] + ' · ' + stackClock(Math.max(0, hit.n.st));
+    }
     tooltip.style.display = 'block';
     tooltip.style.left = (canvas.offsetLeft + mousePos.x + 14) + 'px';
     tooltip.style.top  = (canvas.offsetTop  + mousePos.y - 10) + 'px';
@@ -2261,6 +2372,8 @@ canvas.addEventListener('click', e => {
   if (Math.abs(e.clientX - stack.down[0]) + Math.abs(e.clientY - stack.down[1]) > 4) return;
   const [x, y] = canvasPos(e);
   if (utilOn()) {
+    const g = utilGroupAt(x, y);
+    if (g) { utilIsolate(g); return; }
     const h = utilHitAt(x, y);
     if (h) openStackRound(h.tr.ri, Math.max(0, h.n.st - UTIL_LEAD_TICKS));
     return;

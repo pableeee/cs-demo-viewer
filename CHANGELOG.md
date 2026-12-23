@@ -10,6 +10,10 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
   landing spot, colored by type. Grenade types can be hidden and two handles in place of the
   timeline limit the round time of the throw. Hovering a throw highlights it and gives its
   round, type and time; clicking opens that round 2 s before it. (2026-12-22)
+- **Repeated throws** in the utility view — grenades of one type that land on the same spot
+  in three rounds or more get a number (`×7`), and repeated smokes and fires share one circle.
+  Hovering the number highlights them and lists their rounds and times; clicking it keeps
+  only those rounds switched on, and clicking again brings the rest back. (2026-12-22)
 - **Health and blindness on the player dot** — in the single-round view a dot is now filled
   with its side color from the bottom up to the player's HP, the rest dark, and its fill
   turns white while the player is blinded by a flashbang, fading back as the blindness

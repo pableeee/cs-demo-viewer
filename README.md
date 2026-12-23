@@ -136,6 +136,13 @@ are shared by both views; the round list shows how many throws of each round are
 | Two handles in place of the timeline | Show only grenades thrown between those two round times |
 | Hover a line or a landing spot | Highlight that throw; the tooltip gives round, type and round clock at the throw |
 | Click it | Leave the mode and open that round 2 s before the throw |
+| Hover a number (`×7`) | Highlight a repeated throw; the tooltip lists its rounds and the span of throw times |
+| Click a number | Keep only those rounds switched on, in both views; click it again to switch all rounds back on |
+
+A number marks a **repeated throw**: grenades of one type that landed on practically the same
+spot in three rounds or more, wherever they were thrown from. It counts rounds, so two in the
+same round are one. Repeated smokes and fires share a single circle at the middle of their
+landing spots. The numbers follow the filters and the rounds switched on.
 
 The number of throws shown and the time window are written next to the handles. Nothing plays
 in this view, so the play, step and speed controls are hidden. A line that ends in a plain dot

@@ -553,6 +553,14 @@ is dimmed when that level is not shown. `stack.hits` holds the throws here: `uti
 takes the nearest line among those within 7 px of the pointer or whose effect contains it. A
 click opens the round 128 ticks before the throw, not before freeze end.
 
+`utilGroups()` finds repeated throws among those drawn: per grenade type and level, it takes
+the throw with most rounds within `UTIL_GROUP_R` of its landing spot, makes those throws a
+group, and repeats with the rest while a group has `UTIL_GROUP_MIN` distinct rounds. A throw
+with no effect has no landing spot and is never grouped. The group is drawn at the mean of
+its spots, one circle for all in the case of smokes and fires, and its number goes in the
+first free place around it (`utilPlaceBadges()`). `utilIsolate()` switches off, through
+`stack.off`, the rounds that are not in the group.
+
 **Picking the player.** Player rows do nothing in the single-round view. `toggleStack()`
 with no player yet sets `stack.pick` (class `stack-pick` on `<body>`: a prompt above the
 rows, pointer cursor and hover on them) while the single-round view goes on; the next
@@ -694,6 +702,8 @@ Lower level Z thresholds:
 | `STACK_NADE_R` | 150 | Stacked rounds: max world distance from a throw's resting point to its effect |
 | `UTIL_LEAD_TICKS` | 128 | Utility view: a throw opens its round this long before it (2 s) |
 | `UTIL_HIT_PX` | 7 | Utility view: pointer distance to a throw line that counts as hover |
+| `UTIL_GROUP_R` | 80 | Utility view: world distance from the central landing spot within which throws are a repeat |
+| `UTIL_GROUP_MIN` | 3 | Utility view: rounds a repeat needs to get a number |
 
 Smoke/molotov durations (parser-side):
 
