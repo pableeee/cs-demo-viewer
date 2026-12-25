@@ -593,10 +593,15 @@ on, the round has one of them. Only values with a button in the current view cou
   The single-round view asks for anyone on a side, the mode for the stacked player.
 
 `roundFact()` computes the last two once per round. In the single-round view a round that does
-not match only gets the class `f-out` and is skipped by `changeRound()`. In the mode
+not match only gets the class `f-out` and is skipped by `stepRound()`. In the mode
 `stackPickTracks()` leaves it out of `stack.tracks`, so the map, the list, the clock's length
 and the repeated throws follow with no code of their own; `stack.off` is a separate choice
 and survives the filter. Closing the filter clears it, so none is ever on without being seen.
+
+`changeRound(delta)` is not used by the viewer itself: it is for pages that show it in a frame.
+They read the current round from `#round-lbl` (`Round X/Y`) and pass the difference to the round
+they want. It counts numbered rounds and ignores the filter, so keep both the label's format and
+its meaning.
 
 The filter can add a line to the controls, so the canvas is resized by a `ResizeObserver` on
 its container instead of the window's `resize` event.

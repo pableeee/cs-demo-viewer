@@ -208,9 +208,9 @@ body.stack-util #timers,body.stack-util .nav-btn,body.stack-util #play-btn,body.
   <div id="strip-row"><div id="round-strip"></div><div id="filter-bar"></div></div>
   <div id="controls-row">
   <div class="round-nav">
-    <button class="nav-btn" onclick="changeRound(-1)">&#9664;</button>
+    <button class="nav-btn" onclick="stepRound(-1)">&#9664;</button>
     <span id="round-lbl">Round 1</span>
-    <button class="nav-btn" onclick="changeRound(1)">&#9654;</button>
+    <button class="nav-btn" onclick="stepRound(1)">&#9654;</button>
   </div>
   <button id="play-btn" onclick="togglePlay()">&#9654; Play</button>
   <div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0">
@@ -2212,13 +2212,24 @@ function updatePlayBtn() {
     playing ? '&#9646;&#9646; Pause' : '&#9654; Play';
 }
 
-function changeRound(delta) {
+// ◀ ▶ and the arrow keys; dir is -1 or 1.
+function stepRound(dir) {
   if (utilOn()) return;
-  if (stack.on) { stackSeek(delta * STACK_SEEK_TICKS); return; }
+  if (stack.on) { stackSeek(dir * STACK_SEEK_TICKS); return; }
   // With a filter on, to the next round that passes it.
-  let next = roundIdx + delta;
-  while (next >= 0 && next < DEMO.rounds.length && !filterMatch(next)) next += delta;
+  let next = roundIdx + dir;
+  while (next >= 0 && next < DEMO.rounds.length && !filterMatch(next)) next += dir;
   gotoRound(next);
+}
+
+// Not used here: pages that frame the viewer call it to jump to a round, after reading the
+// current one from #round-lbl ("Round X/Y"). delta counts numbered rounds, whatever the filter.
+function changeRound(delta) {
+  const n = roundNumber(roundIdx) + delta;
+  const i = DEMO.rounds.findIndex((r, j) => !r.knife && !r.void && roundNumber(j) === n);
+  if (i < 0) return;
+  exitStack();
+  gotoRound(i);
 }
 
 function gotoRound(next) {
@@ -2543,8 +2554,8 @@ document.addEventListener('keydown', e => {
   }
   if (e.target.tagName !== 'BODY') return;
   if (e.code === 'Space')      { e.preventDefault(); togglePlay(); }
-  if (e.code === 'ArrowRight') { e.preventDefault(); changeRound(1); }
-  if (e.code === 'ArrowLeft')  { e.preventDefault(); changeRound(-1); }
+  if (e.code === 'ArrowRight') { e.preventDefault(); stepRound(1); }
+  if (e.code === 'ArrowLeft')  { e.preventDefault(); stepRound(-1); }
   if (e.code === 'KeyD')       { toggleDraw(); }
   if (e.code === 'KeyC')       { clearDrawing(); }
   if (e.code === 'Escape' && drawMode) { toggleDraw(); }
