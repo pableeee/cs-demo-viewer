@@ -717,6 +717,7 @@ From `internal/maps/maps.go`:
 |---|---|---|---|
 | de_ancient | -2953 | 2164 | 5.0 |
 | de_anubis | -2796 | 3328 | 5.22 |
+| de_cache | -2000 | 3250 | 5.5 |
 | de_dust2 | -2476 | 3239 | 4.4 |
 | de_inferno | -2087 | 3870 | 4.9 |
 | de_mirage | -3230 | 1713 | 5.0 |
