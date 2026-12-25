@@ -229,10 +229,16 @@ func TestDemAndCSRaw2Agree(t *testing.T) {
 
 func TestParseBadDem(t *testing.T) {
 	dem := demBytes(t)
+	damaged := bytes.Clone(dem)
+	for i := len(dem) / 2; i < len(dem)/2+4096; i++ {
+		damaged[i] ^= 0xff
+	}
 	for name, in := range map[string][]byte{
 		"cut short":  dem[:len(dem)/2],
 		"CS:GO demo": append([]byte("HL2DEMO\x00"), dem[8:]...),
 		"not a demo": []byte("this is just some text, not a demo"),
+		"empty":      nil,
+		"damaged":    damaged,
 	} {
 		if d, err := Parse(bytes.NewReader(in)); err == nil {
 			t.Errorf("%s: no error, %d rounds", name, len(d.Rounds))
@@ -292,6 +298,7 @@ func TestLoadBadCSRaw2(t *testing.T) {
 		t.Error("not a tar: no error")
 	}
 	for want, edit := range map[string]map[string][]byte{
+		"kills.parquet":               {"kills.parquet": []byte("not parquet at all")},
 		"missing header.json":         {"header.json": nil},
 		"unsupported csraw version 3": {"header.json": []byte(`{"csraw_version": 3}`)},
 	} {

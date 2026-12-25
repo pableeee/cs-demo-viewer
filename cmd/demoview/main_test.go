@@ -91,8 +91,10 @@ func TestSingleFile(t *testing.T) {
 
 func TestDirectory(t *testing.T) {
 	dir, outDir := demos(t), filepath.Join(t.TempDir(), "pages")
-	for _, name := range []string{"broken.dem", "notes.txt"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("this is just some text, not a demo"), 0o644); err != nil {
+	// The names put the bad files before the good ones: the run must go on after them.
+	for name, text := range map[string]string{"a.dem": "this is just some text, not a demo", "empty.dem": "",
+		"empty.csraw2.tar": "", "empty.csdem.gz": "", "notes.txt": "not a demo"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -100,7 +102,7 @@ func TestDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "done: 2 succeeded, 1 failed/skipped") {
+	if !strings.Contains(out, "done: 2 succeeded, 4 failed/skipped") {
 		t.Errorf("output:\n%s", out)
 	}
 	pages, _ := filepath.Glob(filepath.Join(outDir, "*_de_nuke*.html"))

@@ -79,6 +79,8 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 - Weapon-icon extraction tooling and a `Makefile` for the viewer assets. (2026-06-03)
 
 ### Fixed
+- An empty or damaged `.dem`, or a damaged stream in a `.csraw2.tar`, gives an error instead of
+  crashing, so a `-dir` run skips the file and goes on. (2026-12-25)
 - The M4A1-S and the molotov show their icon, not the name `M4A1` or `Molotov`. (2026-12-25)
 - **Side swaps and score** — the round strip divider now marks every real side swap
   (half-time, each overtime swap, after a knife round) instead of guessing half-time from
