@@ -5,6 +5,13 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **`.csraw2.tar` input**, alone or with `-dir`, so demos whose `.dem` is gone can be watched.
+  Rounds, score, kills, grenades, throw arcs and shots match those of the `.dem`. Archives
+  older than schema 2.5.0 do not say what a player holds or who carries the bomb: both are
+  worked out from pickups, throws and deaths, so a drop for a teammate can be missed.
+  (2026-12-25)
+- **`-round N`** — writes a page with a single round, which keeps its number and score.
+  (2026-12-25)
 - **Duel view** in stacked rounds mode — `Duels`, next to `Rounds` and `Utility`, shows every
   kill and death of the chosen player at once, as a line from the killer to the victim in the
   color of the side that got the kill. Kills and deaths can be hidden, `Openings only` keeps

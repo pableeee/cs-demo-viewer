@@ -227,3 +227,22 @@ func isKnifeRound(r *Round) bool {
 	}
 	return seen
 }
+
+// KeepRound drops every round but the one the viewer numbers n (knife and void
+// rounds have no number) and reports whether there is one. The round keeps its
+// number and score.
+func (d *DemoData) KeepRound(n int) bool {
+	i := 0
+	for _, r := range d.Rounds {
+		if r.Knife || r.Void {
+			continue
+		}
+		if i++; i == n {
+			r.Swap = false
+			r.Label = n
+			d.Rounds = []Round{r}
+			return true
+		}
+	}
+	return false
+}

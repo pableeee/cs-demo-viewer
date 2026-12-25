@@ -2,14 +2,14 @@
 
 ## Overview
 
-`demoview` parses a CS2 `.dem` or `.csdem.gz` file and produces a single self-contained `.html`
+`demoview` parses a CS2 `.dem`, `.csraw2.tar` or `.csdem.gz` file and produces a single self-contained `.html`
 file that replays each round on the map radar. The HTML file embeds all data and
 assets — no server or network requests are needed at view time.
 
 The pipeline has three stages:
 
 ```
-.dem / .csdem.gz  →  parser.go (DemoData)  →  viewer.go (HTML)  →  template.html (JS renderer)
+.dem / .csraw2.tar / .csdem.gz  →  parser.go or a reader (DemoData)  →  viewer.go (HTML)  →  template.html (JS renderer)
 ```
 
 ---
@@ -88,9 +88,9 @@ Fix: `lastSampledTick` tracks the last tick at which a frame was captured.
 The condition `tick > lastSampledTick` prevents duplicate captures.
 `lastSampledTick` is reset to 0 at each `RoundStart`.
 
-### Clean-up shared by both inputs (`internal/demo/normalize.go`)
+### Clean-up shared by all inputs (`internal/demo/normalize.go`)
 
-Both `Parse` (`.dem`) and `LoadUnified` (`.csdem.gz`) finish with the same steps, so the
+`Parse` (`.dem`), `LoadUnified` (`.csdem.gz`) and `LoadCSRaw2` (`.csraw2.tar`) finish with the same steps, so the
 viewer sees one meaning for the data whatever the input:
 
 - **Repeated flashes** (`dedupeFlashes`): each flashbang detonation is reported twice.
@@ -141,6 +141,22 @@ the list gives rounds with no blind events.
 `.csdem.gz` only: the thrower stored with a molotov fire is unreliable, so
 `fixMolotovThrowers` takes it from the molotov trail that ends on the tick and at the place
 where the fire starts. The `.dem` parser reads the thrower from the fire itself.
+
+### `.csraw2.tar` input (`internal/demo/csraw2_reader.go`)
+
+The archive is turned into the unified match and goes through the same conversion as
+`.csdem.gz`, plus what that format does not carry: wallbangs, damage, and void rounds (from
+the scoreboard after each round, with the rule used for `.dem`).
+
+- **Frames** take each player's latest sample on every 16th tick. The archive has no rows for
+  dead players, who stay at the last position seen.
+- **Fires** have no projectile in the detonation stream. Each is tied to the molotov of the
+  round whose path ended closest to it, within 32 ticks and 150 units.
+- **Utility in hand** comes from the inventory snapshots (schema 2.5.0 on), followed by pickups
+  and throws. A pair of flashbangs counts as two; the `.dem` parser sees it as one.
+- **Older archives** have neither snapshots nor a bomb carrier flag. Utility then follows
+  pickups and throws alone, emptied on death and when the teams swap sides, and the carrier is
+  the last living player to pick up the C4. Items dropped by hand are missed.
 
 ### Stage 2: HTML Generation (`internal/viewer/viewer.go`)
 

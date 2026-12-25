@@ -1,6 +1,6 @@
 # cs-demo-viewer
 
-Generates a **self-contained HTML round-replay viewer** from a CS2 `.dem` or `.csdem.gz` file.
+Generates a **self-contained HTML round-replay viewer** from a CS2 `.dem`, `.csraw2.tar` or `.csdem.gz` file.
 Open the output in any modern browser — no server, no dependencies.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
@@ -20,10 +20,14 @@ Requires Go 1.24+.
 # Output alongside the demo file (match.html)
 ./demoview match.dem
 ./demoview match.csdem.gz
+./demoview match.csraw2.tar
 
 # Specify output path
 ./demoview -o /tmp/replay.html match.dem
 ./demoview -o /tmp/replay.html match.csdem.gz
+
+# A page with a single round, by its number in the viewer (about 1 MB)
+./demoview -round 18 -o /tmp/round18.html match.csraw2.tar
 ```
 
 Flags must come **before** the positional argument (standard Go `flag` behavior).
@@ -288,7 +292,8 @@ from the flashbang that went off on that tick when there is exactly one. See
 cmd/demoview/main.go          CLI: flag parsing, file I/O
 internal/demo/parser.go       .dem → DemoData (uses demoinfocs-golang v5)
 internal/demo/unified_reader.go .csdem.gz → DemoData
-internal/demo/normalize.go    clean-up shared by both inputs (teams, side swaps, score, repeated flashes, blind events)
+internal/demo/csraw2_reader.go .csraw2.tar → DemoData
+internal/demo/normalize.go    clean-up shared by all inputs (teams, side swaps, score, repeated flashes, blind events)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → HTML
 internal/viewer/template.html self-contained HTML/JS viewer

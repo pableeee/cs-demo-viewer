@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Generates a self-contained HTML round-replay viewer from a CS2 `.dem` or `.csdem.gz` file.
+Generates a self-contained HTML round-replay viewer from a CS2 `.dem`, `.csraw2.tar` or `.csdem.gz` file.
 
 ## Build
 
@@ -16,6 +16,8 @@ go build -o demoview ./cmd/demoview/
 ```sh
 ./demoview match.dem                     # outputs match.html alongside the demo
 ./demoview match.csdem.gz                # also accepts .csdem.gz (converted demos)
+./demoview match.csraw2.tar              # and .csraw2.tar (current converted format)
+./demoview -round 18 -o r18.html match.dem  # only that round, by its number in the viewer
 ./demoview -o /path/to/output.html match.dem
 ./demoview -o /path/to/output.html match.csdem.gz
 ```
@@ -40,7 +42,8 @@ The viewer's Upper/Lower toggle shows the appropriate level.
 cmd/demoview/main.go          entry point, flag parsing
 internal/demo/parser.go       .dem → DemoData (demoinfocs-golang v5)
 internal/demo/unified_reader.go .csdem.gz → DemoData
-internal/demo/normalize.go    clean-up shared by both inputs (teams, side swaps, score, flashes)
+internal/demo/csraw2_reader.go .csraw2.tar → DemoData (through the .csdem.gz conversion)
+internal/demo/normalize.go    clean-up shared by all inputs (teams, side swaps, score, flashes)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → self-contained HTML
 internal/viewer/template.html HTML/JS viewer (injected with JSON data)
@@ -70,7 +73,8 @@ Blind (round key `flashes`, omitted when empty) is a 4-element array: `[tick, vi
 
 BombAction: `[tick, action, x, y, site]`; Shot: `[tick, playerIdx]`
 
-Round also carries `cts` / `ts` (rounds won at round start by the team playing each side)
+Round also carries `cts` / `ts` (rounds won at round start by the team playing each side),
+`no` (the number to show, only on a page made with `-round`)
 and the optional flags `swap` (teams changed sides before this round), `knife` and `void`
 (not part of the result); knife and void rounds are not numbered or counted.
 

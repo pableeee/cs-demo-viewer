@@ -432,7 +432,7 @@ let radarLowerReady = false;
   // ── Init ──────────────────────────────────────────────────────────────────────
   document.getElementById('map-name').textContent = DEMO.map;
   document.getElementById('hdr-info').textContent =
-    roundNumber(DEMO.rounds.length - 1) + ' rounds · ' + DEMO.players.length + ' players';
+    (DEMO.rounds[0]?.no ? 'single round' : roundNumber(DEMO.rounds.length - 1) + ' rounds') + ' · ' + DEMO.players.length + ' players';
   if (DEMO.has_lower) {
     document.getElementById('level-btn').style.display = 'block';
   }
@@ -2391,6 +2391,7 @@ function gotoRound(next) {
 // Display number of round i: knife rounds and void rounds (restarts, rounds replayed
 // later) are not counted (0 if there is no counted round so far).
 function roundNumber(i) {
+  if (DEMO.rounds[i]?.no) return DEMO.rounds[i].no;  // a page with a single round of the match
   let n = 0;
   for (let j = 0; j <= i && j < DEMO.rounds.length; j++) {
     if (!DEMO.rounds[j].knife && !DEMO.rounds[j].void) n++;
@@ -2532,7 +2533,7 @@ function buildFilterBar() {
 function updateRoundLabel() {
   const r = DEMO.rounds[roundIdx];
   const suffix = r && r.w && !r.void ? ' · ' + r.w : '';
-  const total = r && (r.knife || r.void) ? '' : '/' + roundNumber(DEMO.rounds.length - 1);
+  const total = r && (r.knife || r.void || r.no) ? '' : '/' + roundNumber(DEMO.rounds.length - 1);
   document.getElementById('round-lbl').textContent = roundName(roundIdx) + total + suffix;
   document.getElementById('ct-score').textContent = 'CT ' + (r ? r.cts : 0);
   document.getElementById('t-score').textContent  = 'T '  + (r ? r.ts  : 0);
