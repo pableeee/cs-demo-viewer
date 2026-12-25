@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      # testdata is left out of ./...
+      - run: go vet ./... ./internal/demo/testdata/cutdemo
+      - run: go test ./...
+        env:
+          # Set so that the browser tests fail instead of being skipped if it is missing.
+          DEMOVIEW_CHROME: google-chrome

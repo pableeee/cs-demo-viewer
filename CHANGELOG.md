@@ -5,6 +5,10 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **Tests that open real files and the page itself** — one round of a public match, as `.dem`
+  and `.csraw2.tar`, is read and checked, and the generated page is used in a headless Chrome,
+  failing on any script error or external request. GitHub Actions runs build, vet and tests on
+  every pull request. (2026-12-25)
 - **`.csraw2.tar` input**, alone or with `-dir`, so demos whose `.dem` is gone can be watched.
   Rounds, score, kills, grenades, throw arcs and shots match those of the `.dem`. Archives
   older than schema 2.5.0 do not say what a player holds or who carries the bomb: both are
