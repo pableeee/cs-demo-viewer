@@ -207,7 +207,13 @@ func equipToGrenadeType(t common.EquipmentType) int {
 }
 
 // Parse reads a CS2 demo from r and returns the structured DemoData.
-func Parse(r io.Reader) (*DemoData, error) {
+func Parse(r io.Reader) (_ *DemoData, err error) {
+	// The library panics on an empty file and on some damaged ones.
+	defer func() {
+		if e := recover(); e != nil {
+			err = fmt.Errorf("parse demo: %v", e)
+		}
+	}()
 	p := demoinfocs.NewParser(r)
 	defer p.Close()
 

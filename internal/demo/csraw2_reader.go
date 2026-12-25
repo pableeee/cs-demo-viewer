@@ -235,7 +235,13 @@ func readRaw2(r io.Reader) (*raw2Match, error) {
 }
 
 // readParquet decodes <name>.parquet into out. A missing file leaves out empty.
-func readParquet[T any](files map[string][]byte, name string, out *[]T) error {
+func readParquet[T any](files map[string][]byte, name string, out *[]T) (err error) {
+	// The library panics on a damaged file.
+	defer func() {
+		if e := recover(); e != nil {
+			err = fmt.Errorf("%s.parquet: %v", name, e)
+		}
+	}()
 	data := files[name+".parquet"]
 	if len(data) == 0 {
 		return nil
