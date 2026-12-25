@@ -538,9 +538,12 @@ track on the chosen side, or left out by the round filter, are inert. Dots and d
 `currentTick()`. Entering pauses the single-round playback; changing the player or the side
 inside the mode leaves playback alone.
 
-**Utility view.** `stack.view` is `'rounds'` or `'util'`; `utilOn()` says whether the second
-one is on screen (class `stack-util` on `<body>`, which hides the playback controls and the
-timeline). `renderUtil()` draws every throw in `nades` of the tracks shown, at once and
+**Still views.** `stack.view` is `'rounds'`, `'util'` or `'duel'`. The last two draw everything at
+once with no clock: `stillOn()` is true in both (class `stack-still` on `<body>`, which hides the
+playback controls and the timeline), `utilOn()` / `duelOn()` in one. They share the round-time
+window (`util.from`, `util.to`), `stack.hits` with a `line` per entry, `utilHitAt()` and the click.
+
+**Utility view.** `renderUtil()` draws every throw in `nades` of the tracks shown, at once and
 without a clock: `stack.t` is neither used nor changed. The filters live in `util` and are
 kept across player, side and view changes: `offKinds`, and a window of whole seconds since
 freeze end, both ends included, compared with the second of the throw. The scale of the
@@ -560,6 +563,12 @@ with no effect has no landing spot and is never grouped. The group is drawn at t
 its spots, one circle for all in the case of smokes and fires, and its number goes in the
 first free place around it (`utilPlaceBadges()`). `utilIsolate()` switches off, through
 `stack.off`, the rounds that are not in the group.
+
+**Duel view.** `stackBuildDuels()` gives each track the kill events of its round, from freeze end to
+the last frame, that have the player as attacker or victim and the two on different sides at that
+tick. `opening` marks the round's first kill between sides, whoever took part in it. `renderDuel()`
+draws them in the colour of the attacker's side over a dark edge, with a dot at the attacker and a
+cross at the victim. Kills have no `z`, so the level is the player's own (`stackZAt()`).
 
 **Picking the player.** Player rows do nothing in the single-round view. `toggleStack()`
 with no player yet sets `stack.pick` (class `stack-pick` on `<body>`: a prompt above the

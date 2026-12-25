@@ -117,16 +117,20 @@ body.stack .hp-side,body.stack #killfeed,body.stack #alive-ctr,body.stack #score
 canvas.ghost-hover{cursor:pointer !important}
 .stk-views{display:flex;flex:1}
 .stk-views .mode-btn{flex:1}
+.stk-views .mode-btn{border-radius:0}
 .stk-views .mode-btn:first-child{border-radius:4px 0 0 4px}
-.stk-views .mode-btn:last-child{border-radius:0 4px 4px 0;border-left:none}
-body.stack-util #tooltip{white-space:normal;width:max-content}
-/* Utility view of the mode: no playback, the timeline is the round-time window */
-#util-kinds,#util-win{display:none}
-body.stack-util #util-kinds{display:flex}
-body.stack-util #util-win{display:block}
-body.stack-util #timers,body.stack-util .nav-btn,body.stack-util #play-btn,body.stack-util .spd-btns,body.stack-util #timeline{display:none !important}
-#util-kinds .mode-btn{flex:1;padding:3px 0;color:var(--kind);border-color:var(--kind)}
-#util-kinds .mode-btn.off{opacity:.35;border-color:#30363d}
+.stk-views .mode-btn:last-child{border-radius:0 4px 4px 0}
+.stk-views .mode-btn+.mode-btn{border-left:none}
+body.stack-still #tooltip{white-space:normal;width:max-content}
+/* Utility and duel views of the mode: no playback, the timeline is the round-time window */
+#util-kinds,#duel-kinds,#util-win{display:none}
+body.stack-util #util-kinds,body.stack-duel #duel-kinds{display:flex}
+body.stack-still #util-win{display:block}
+body.stack-still #timers,body.stack-still .nav-btn,body.stack-still #play-btn,body.stack-still .spd-btns,body.stack-still #timeline{display:none !important}
+#util-kinds .mode-btn,#duel-kinds .kind{flex:1;padding:3px 0}
+#util-kinds .mode-btn,#duel-kinds .kind{color:var(--kind);border-color:var(--kind)}
+#duel-opening{white-space:nowrap}
+#util-kinds .mode-btn.off,#duel-kinds .off{opacity:.35;border-color:#30363d}
 #util-win{position:relative;height:16px}
 #util-win .rail,#util-span{position:absolute;top:6px;height:4px;border-radius:2px}
 #util-win .rail{left:0;right:0;background:#30363d}
@@ -197,9 +201,15 @@ body.stack-util #timers,body.stack-util .nav-btn,body.stack-util #play-btn,body.
         <div class="stk-views">
           <button id="stk-v-rounds" class="mode-btn active" onclick="setStackView('rounds');this.blur()" title="Every round on one clock">Rounds</button>
           <button id="stk-v-util" class="mode-btn" onclick="setStackView('util');this.blur()" title="Every grenade thrown, at once">Utility</button>
+          <button id="stk-v-duel" class="mode-btn" onclick="setStackView('duel');this.blur()" title="Every kill and death, at once">Duels</button>
         </div>
       </div>
       <div id="util-kinds" class="stk-hdr"></div>
+      <div id="duel-kinds" class="stk-hdr">
+        <button id="duel-kills" class="mode-btn kind" onclick="toggleDuel('kills');this.blur()">Kills</button>
+        <button id="duel-deaths" class="mode-btn kind" onclick="toggleDuel('deaths');this.blur()">Deaths</button>
+        <button id="duel-opening" class="mode-btn" onclick="toggleDuel('opening');this.blur()" title="Only the first kill of each round">Openings only</button>
+      </div>
       <div id="stack-list"></div>
     </div>
   </div>
@@ -217,8 +227,8 @@ body.stack-util #timers,body.stack-util .nav-btn,body.stack-util #play-btn,body.
     <input type="range" id="timeline" min="0" max="1000" value="0" oninput="onScrub(this.value)">
     <div id="util-win">
       <div class="rail"></div><div id="util-span"></div>
-      <input type="range" id="util-from" min="0" step="1" title="Thrown from" oninput="onUtilWindow('from',+this.value)">
-      <input type="range" id="util-to" min="0" step="1" title="Thrown until" oninput="onUtilWindow('to',+this.value)">
+      <input type="range" id="util-from" min="0" step="1" title="From" oninput="onUtilWindow('from',+this.value)">
+      <input type="range" id="util-to" min="0" step="1" title="Until" oninput="onUtilWindow('to',+this.value)">
     </div>
     <div id="event-marks"></div>
   </div>
@@ -360,7 +370,9 @@ const UTIL_GROUP_R     = 80;   // throws landing this close to one another's cen
 const UTIL_GROUP_MIN   = 3;    // rounds a repeat needs to get a number
 const stack = {
   on: false, pidx: -1, side: 'CT',
-  view: 'rounds',  // 'rounds' (ghosts on the shared clock) or 'util' (every throw at once, no clock)
+  // 'rounds' (ghosts on the shared clock), or a still view with no clock: 'util' (every throw
+  // at once) or 'duel' (every kill and death at once).
+  view: 'rounds',
   pick: false,     // Stack was pressed with no player yet: the next click on a player row enters
   all: [],         // the player's tracks on both sides, one per round, in round order
   tracks: [],      // the tracks on the chosen side
@@ -370,13 +382,14 @@ const stack = {
   // read it through stackT().
   t: 0, len: 0,
   groups: [],      // repeated throws as last drawn in the utility view
-  hits: [],        // ghosts and death marks of the last frame, for hover and click
+  hits: [],        // what the last frame drew (ghosts and death marks, throws or duels), for hover and click
   stateEls: [],    // state cell of each row of the round list, parallel to tracks
   down: null,      // last mousedown position, to tell a click from a pan
 };
-// Filters of the utility view, kept across player, side and view changes. The window is in
-// whole seconds since freeze end, both ends included.
+// Filters of the still views, kept across player, side and view changes. The window is shared
+// by both, in whole seconds since freeze end, both ends included.
 const util = { offKinds: new Set(), from: 0, to: Infinity };
+const duel = { kills: true, deaths: true, opening: false };
 // Round filter, shared by the single-round view and stacked rounds mode. Values of one set are
 // alternatives; the sets add up. An empty set does not filter.
 const AWP_START_SEC = 20;  // an AWP first in hand later than this was most likely picked up
@@ -386,7 +399,9 @@ const filt = {
   site: new Set(),  // 'A', 'B', '' (no plant)
   awp: new Set(),   // 'CT' / 'T' (anyone on that side), 'me' (the stacked player; only in the mode)
 };
-function utilOn() { return stack.on && stack.view === 'util'; }
+function utilOn()  { return stack.on && stack.view === 'util'; }
+function duelOn()  { return stack.on && stack.view === 'duel'; }
+function stillOn() { return stack.on && stack.view !== 'rounds'; }
 
 // ── Canvas ────────────────────────────────────────────────────────────────────
 const canvas  = document.getElementById('canvas');
@@ -1003,7 +1018,27 @@ function stackBuildTrack(ri, pidx) {
     ri, num: roundNumber(ri), side, base, endT, s, deathT, dx, dy, dz,
     won: round.w ? round.w === side : null,
     nades: stackBuildNades(round, pidx, base),
+    duels: stackBuildDuels(round, pidx, base, side, endT),
   };
+}
+
+// The player's kills and deaths in a round, against the other side only: suicides, falls, the
+// bomb and team kills are not duels. st is the time, opening the round's first such kill.
+function stackBuildDuels(round, pidx, base, side, endT) {
+  const out = [];
+  let first = true;
+  for (const k of [...(round.kills || [])].sort((a, b) => a[K_TICK] - b[K_TICK])) {
+    const st = k[K_TICK] - base, atk = k[K_ATK], vic = k[K_VIC];
+    if (st < 0 || st > endT || atk < 0 || atk === vic) continue;
+    if (getPlayerTeam(round, k[K_TICK], atk) === getPlayerTeam(round, k[K_TICK], vic)) continue;
+    const opening = first;
+    first = false;
+    if (atk !== pidx && vic !== pidx) continue;
+    const kill = atk === pidx;
+    out.push({ st, kill, opening, opp: kill ? vic : atk, by: kill ? side : side === 'CT' ? 'T' : 'CT',
+      wep: k[K_WEP], hs: !!k[K_HS], from: [k[K_AX], k[K_AY]], to: [k[K_VX], k[K_VY]] });
+  }
+  return out;
 }
 
 // The player's throws in a round: the arc, and the effect it produced if there is one.
@@ -1128,7 +1163,7 @@ function enterStack(pidx, side) {
   stack.pick = false;
   document.body.classList.remove('stack-pick');
   document.body.classList.add('stack');
-  document.body.classList.toggle('stack-util', utilOn());
+  setStackClasses();
   document.getElementById('stack-btn').classList.add('active');
   document.getElementById('event-marks').innerHTML = '';
   tooltip.style.display = 'none';
@@ -1144,7 +1179,8 @@ function exitStack() {
   const other = stack.side === 'CT' ? 'T' : 'CT';
   filt.res = new Set([...filt.res].map(v => v === 'won' ? stack.side : other));
   playing = false;
-  document.body.classList.remove('stack', 'stack-util');
+  document.body.classList.remove('stack');
+  setStackClasses();
   document.getElementById('stack-btn').classList.remove('active');
   canvas.classList.remove('ghost-hover');
   tooltip.style.display = 'none';
@@ -1466,12 +1502,18 @@ function renderStack() {
 const UTIL_BADGE_FONT = 'bold 11px system-ui,sans-serif';
 const UTIL_KINDS = [['smoke', 'Smoke'], ['flash', 'Flash'], ['he', 'HE'], ['molotov', 'Molotov']];
 
+function setStackClasses() {
+  document.body.classList.toggle('stack-still', stillOn());
+  document.body.classList.toggle('stack-util', utilOn());
+  document.body.classList.toggle('stack-duel', duelOn());
+}
+
 function setStackView(view) {
   if (!stack.on || view === stack.view) return;
   stack.view = view;
   playing = false;
   updatePlayBtn();
-  document.body.classList.toggle('stack-util', utilOn());
+  setStackClasses();
   canvas.classList.remove('ghost-hover');
   tooltip.style.display = 'none';
   stackRefresh();
@@ -1500,7 +1542,7 @@ function onUtilWindow(end, sec) {
 }
 
 function buildUtilControls() {
-  for (const v of ['rounds', 'util'])
+  for (const v of ['rounds', 'util', 'duel'])
     document.getElementById('stk-v-' + v).classList.toggle('active', stack.view === v);
 
   const row = document.getElementById('util-kinds');
@@ -1516,6 +1558,15 @@ function buildUtilControls() {
     b.classList.toggle('off', util.offKinds.has(b.dataset.kind));
   }
 
+  // A duel has the colour of the side that got the kill, as in the kill feed.
+  const mine = stack.side === 'CT' ? CT_COLOR : T_COLOR, theirs = stack.side === 'CT' ? T_COLOR : CT_COLOR;
+  for (const [k, c] of [['kills', mine], ['deaths', theirs]]) {
+    const b = document.getElementById('duel-' + k);
+    b.style.setProperty('--kind', c);
+    b.classList.toggle('off', !duel[k]);
+  }
+  document.getElementById('duel-opening').classList.toggle('active', duel.opening);
+
   const max = utilMaxSec();
   const from = Math.min(util.from, max), to = Math.min(util.to, max);
   const elFrom = document.getElementById('util-from'), elTo = document.getElementById('util-to');
@@ -1529,12 +1580,21 @@ function buildUtilControls() {
   span.style.right = (max ? 100 - to / max * 100 : 0) + '%';
 }
 
+// Whether a round time is inside the window.
+function utilInWindow(t) {
+  const sec = Math.max(0, Math.floor(t / STACK_TPS));
+  return sec >= util.from && sec <= util.to;
+}
+function utilWindowText() {
+  return stackClock(util.from * STACK_TPS) + ' – ' +
+    (util.to >= utilMaxSec() ? 'end' : stackClock(util.to * STACK_TPS));
+}
+
 // Throws that pass the filters, as { tr, n }.
 function utilThrows() {
   const out = [];
   for (const tr of stackShown()) for (const n of tr.nades) {
-    const sec = Math.max(0, Math.floor(n.st / STACK_TPS));
-    if (util.offKinds.has(NADE_TR_CAT[n.type]) || sec < util.from || sec > util.to) continue;
+    if (util.offKinds.has(NADE_TR_CAT[n.type]) || !utilInWindow(n.st)) continue;
     out.push({ tr, n });
   }
   return out;
@@ -1548,7 +1608,7 @@ function stackZAt(tr, t) {
   return z;
 }
 
-// Throw under a canvas point: near its line or inside its effect, nearest line first.
+// Throw or duel under a canvas point: near its line or inside its effect, nearest line first.
 function utilHitAt(x, y) {
   let best = null, bestD = Infinity;
   for (const h of stack.hits) {
@@ -1743,9 +1803,7 @@ function renderUtil() {
 
   document.getElementById('round-lbl').textContent =
     throws.length + (throws.length === 1 ? ' throw' : ' throws');
-  document.getElementById('tick-lbl').textContent =
-    stackClock(util.from * STACK_TPS) + ' – ' +
-    (util.to >= utilMaxSec() ? 'end' : stackClock(util.to * STACK_TPS));
+  document.getElementById('tick-lbl').textContent = utilWindowText();
   // The round list counts the throws shown of each round.
   stack.tracks.forEach((tr, i) => {
     const el = stack.stateEls[i];
@@ -1754,8 +1812,92 @@ function renderUtil() {
   });
 }
 
+// ── Duel view ─────────────────────────────────────────────────────────────────
+// Third view of the mode: every kill and death of the player in the rounds shown, at once. A
+// line from a dot (who got the kill) to a cross (who died).
+function toggleDuel(k) {
+  duel[k] = !duel[k];
+  buildUtilControls();
+  render();
+}
+
+function renderDuel() {
+  if (!radarReady) return;
+  const sz = canvas.width;
+  ctx.clearRect(0, 0, sz, sz);
+  const img = (showLower && radarLowerReady) ? radarLowerImg : radarImg;
+  ctx.drawImage(img, sz / 2 * (1 - zoom) + panX, sz / 2 * (1 - zoom) + panY, sz * zoom, sz * zoom);
+
+  const sc = sz / RADAR_SIZE;
+  const lw = Math.max(1.5, sc * 1.5);
+  const rad = Math.max(4, 5 * sc);
+  stack.hits = [];
+  stack.groups = [];
+  for (const tr of stackShown()) for (const n of tr.duels) {
+    if (!(n.kill ? duel.kills : duel.deaths) || (duel.opening && !n.opening) || !utilInWindow(n.st)) continue;
+    stack.hits.push({ tr, n, rad, line: [w2c(...n.from), w2c(...n.to)],
+      // Kills have no height: the level is the player's own.
+      other: DEMO.has_lower && (stackZAt(tr, n.st) < DEMO.lower_z_max) !== showLower });
+  }
+  const hit = mousePos && !drawMode ? utilHitAt(mousePos.x, mousePos.y) : null;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  const draw = h => {
+    const [[ax, ay], [vx, vy]] = h.line, d = rad * 0.8;
+    ctx.globalAlpha = h === hit ? 1 : (hit ? 0.2 : 1) * (h.other ? 0.3 : 0.85);
+    // A dark edge under everything keeps crossing lines apart.
+    for (const [color, extra] of [['rgba(13,17,23,0.8)', 2], [h.n.by === 'CT' ? CT_COLOR : T_COLOR, 0]]) {
+      ctx.strokeStyle = ctx.fillStyle = color;
+      ctx.lineWidth = (h === hit ? lw * 1.8 : lw) + extra;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(vx, vy);
+      ctx.stroke();
+      ctx.lineWidth = lw * 1.5 + extra;
+      ctx.beginPath();
+      ctx.moveTo(vx - d, vy - d); ctx.lineTo(vx + d, vy + d);
+      ctx.moveTo(vx + d, vy - d); ctx.lineTo(vx - d, vy + d);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ax, ay, rad * 0.7 + extra / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+  for (const h of stack.hits) if (h !== hit) draw(h);
+  if (hit) draw(hit);
+  ctx.restore();
+
+  canvas.classList.toggle('ghost-hover', !!hit);
+  if (hit) {
+    const { n, tr } = hit, name = (DEMO.players[n.opp] || {}).name || '?';
+    tooltip.textContent = 'Round ' + tr.num + ' · ' + (n.kill ? 'killed ' : 'killed by ') + name + ' · ' +
+      n.wep + (n.hs ? ' (headshot)' : '') + ' · ' + stackClock(n.st) + (n.opening ? ' · opening' : '');
+    tooltip.style.display = 'block';
+    tooltip.style.left = (canvas.offsetLeft + mousePos.x + 14) + 'px';
+    tooltip.style.top  = (canvas.offsetTop  + mousePos.y - 10) + 'px';
+  } else if (mousePos) {
+    tooltip.style.display = 'none';
+  }
+
+  const count = hits => {
+    const k = hits.filter(h => h.n.kill).length;
+    return [k, hits.length - k];
+  };
+  const [k, d] = count(stack.hits);
+  document.getElementById('round-lbl').textContent =
+    k + (k === 1 ? ' kill' : ' kills') + ' · ' + d + (d === 1 ? ' death' : ' deaths');
+  document.getElementById('tick-lbl').textContent = utilWindowText();
+  // The round list has the kills and deaths shown of each round.
+  stack.tracks.forEach((tr, i) => {
+    const [rk, rd] = count(stack.hits.filter(h => h.tr === tr));
+    const el = stack.stateEls[i];
+    if (el) el.textContent = [rk && rk + 'k', rd && rd + 'd'].filter(Boolean).join(' ');
+  });
+}
+
 function render() {
-  if (utilOn()) renderUtil(); else if (stack.on) renderStack(); else renderScene();
+  if (utilOn()) renderUtil(); else if (duelOn()) renderDuel(); else if (stack.on) renderStack(); else renderScene();
   drawStrokes();
 }
 
@@ -2194,7 +2336,7 @@ function animFrame(ts) {
 
 // ── Controls ──────────────────────────────────────────────────────────────────
 function togglePlay() {
-  if (utilOn()) return;  // nothing plays in the utility view
+  if (stillOn()) return;  // nothing plays in the still views
   playing = !playing;
   updatePlayBtn();
   if (playing) {
@@ -2214,7 +2356,7 @@ function updatePlayBtn() {
 
 // ◀ ▶ and the arrow keys; dir is -1 or 1.
 function stepRound(dir) {
-  if (utilOn()) return;
+  if (stillOn()) return;
   if (stack.on) { stackSeek(dir * STACK_SEEK_TICKS); return; }
   // With a filter on, to the next round that passes it.
   let next = roundIdx + dir;
@@ -2497,8 +2639,8 @@ canvas.addEventListener('click', e => {
   if (!stack.on || drawMode || !stack.down) return;
   if (Math.abs(e.clientX - stack.down[0]) + Math.abs(e.clientY - stack.down[1]) > 4) return;
   const [x, y] = canvasPos(e);
-  if (utilOn()) {
-    const g = utilGroupAt(x, y);
+  if (stillOn()) {
+    const g = utilGroupAt(x, y);  // only the utility view has groups
     if (g) { utilIsolate(g); return; }
     const h = utilHitAt(x, y);
     if (h) openStackRound(h.tr.ri, Math.max(0, h.n.st - UTIL_LEAD_TICKS));
