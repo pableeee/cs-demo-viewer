@@ -301,6 +301,20 @@ internal/viewer/template.html self-contained HTML/JS viewer
 internal/maps/overviews/*.png pre-extracted radar images
 ```
 
+## Tests
+
+```sh
+go test ./...
+```
+
+The tests read one real round, kept as `.dem` and `.csraw2.tar` in
+[internal/demo/testdata](internal/demo/testdata/README.md), which also says what it does not
+cover and how to cut another one out of a demo. They also open the generated page in a headless
+Chrome or Chromium, go through its views and fail on any script error or external request. With
+no browser installed those tests are skipped; `DEMOVIEW_CHROME` gives the path of one, and then
+they fail instead. GitHub Actions runs everything on each pull request
+(`.github/workflows/ci.yml`).
+
 ## Updating Radar Images
 
 The bundled PNGs in `internal/maps/overviews/` were extracted from the CS2 game files
