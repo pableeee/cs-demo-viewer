@@ -46,6 +46,8 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
   jumps straight to that round; the ◀ ▶ arrows still work. (2026-09-10)
 
 ### Changed
+- **C4 timer** — shown beside the round timer instead of under it, so the header, and with it
+  the map, keeps its size when the bomb is planted. (2026-12-25)
 - The outline of a player dot is now in the side color, over a thin dark edge, instead of
   white. (2026-12-21)
 - Player name labels on the map are now truncated by rendered width instead of character
