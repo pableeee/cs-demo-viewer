@@ -75,6 +75,7 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 - Weapon-icon extraction tooling and a `Makefile` for the viewer assets. (2026-06-03)
 
 ### Fixed
+- The M4A1-S and the molotov show their icon, not the name `M4A1` or `Molotov`. (2026-12-25)
 - **Side swaps and score** — the round strip divider now marks every real side swap
   (half-time, each overtime swap, after a knife round) instead of guessing half-time from
   the score, which was one round early for `.csdem.gz` input. The header score is now
