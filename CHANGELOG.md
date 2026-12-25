@@ -5,6 +5,12 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **Duel view** in stacked rounds mode — `Duels`, next to `Rounds` and `Utility`, shows every
+  kill and death of the chosen player at once, as a line from the killer to the victim in the
+  color of the side that got the kill. Kills and deaths can be hidden, `Openings only` keeps
+  the first kill of each round, and the round-time window is shared with the utility view.
+  Hovering a line gives the round, opponent, weapon and time; clicking opens that round 2 s
+  before it. (2026-12-25)
 - **Round filter** — the `Filter` button at the end of the round strip, or `F`, keeps only
   the rounds with a given result, plant site (or no plant) or AWP. In the normal view the
   other rounds are dimmed and skipped by ◀ ▶; in stacked rounds mode they leave the map and
