@@ -29,7 +29,7 @@ Open in any modern browser — no server required.
 
 ## Supported maps
 
-de_ancient, de_anubis, de_dust2, de_inferno, de_mirage, de_nuke, de_overpass, de_train, de_vertigo
+de_ancient, de_anubis, de_cache, de_dust2, de_inferno, de_mirage, de_nuke, de_overpass, de_train, de_vertigo
 
 Multi-level maps (de_nuke, de_train, de_vertigo) include both upper and lower radars.
 The viewer's Upper/Lower toggle shows the appropriate level.
