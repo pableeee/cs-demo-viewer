@@ -1,6 +1,6 @@
 # cs-demo-viewer
 
-Generates a **self-contained HTML round-replay viewer** from a CS2 `.dem` or `.csdem.gz` file.
+Generates a **self-contained HTML round-replay viewer** from a CS2 `.dem`, `.csraw2.tar` or `.csdem.gz` file.
 Open the output in any modern browser — no server, no dependencies.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
@@ -20,10 +20,14 @@ Requires Go 1.24+.
 # Output alongside the demo file (match.html)
 ./demoview match.dem
 ./demoview match.csdem.gz
+./demoview match.csraw2.tar
 
 # Specify output path
 ./demoview -o /tmp/replay.html match.dem
 ./demoview -o /tmp/replay.html match.csdem.gz
+
+# A page with a single round, by its number in the viewer (about 1 MB)
+./demoview -round 18 -o /tmp/round18.html match.csraw2.tar
 ```
 
 Flags must come **before** the positional argument (standard Go `flag` behavior).
@@ -93,7 +97,7 @@ bomb was planted at either site); different groups add up (`T won` + `Plant A`).
 
 - In the normal view the other rounds are dimmed in the strip and skipped by **◀ ▶** and
   `←` `→`; clicking one still opens it.
-- In stacked rounds the other rounds leave the map and the list, in both views of the mode.
+- In stacked rounds the other rounds leave the map and the list, in every view of the mode.
 - The button shows how many rounds match. An option that no round has is disabled.
 - Closing the filter clears it. Going into or out of stacked rounds keeps the result and the
   bomb choices; each view has its own AWP choice.
@@ -147,11 +151,11 @@ right after clicking a button or dragging the timeline.
 
 #### Utility view
 
-The **Rounds / Utility** switch in the right panel changes to a still picture of **every
+The **Rounds / Utility / Duels** switch in the right panel changes to a still picture of **every
 grenade the player threw** in the rounds switched on: a line from the throw to where it
 landed, and the smoke or fire at its real size (a small ring for flash and HE). Color is the
 grenade type, as everywhere else. The player, the side and the rounds are chosen as above and
-are shared by both views; the round list shows how many throws of each round are visible.
+are shared by all views; the round list shows how many throws of each round are visible.
 
 | Input | Action |
 |---|---|
@@ -160,7 +164,7 @@ are shared by both views; the round list shows how many throws of each round are
 | Hover a line or a landing spot | Highlight that throw; the tooltip gives round, type and round clock at the throw |
 | Click it | Leave the mode and open that round 2 s before the throw |
 | Hover a number (`×7`) | Highlight a repeated throw; the tooltip lists its rounds and the span of throw times |
-| Click a number | Keep only those rounds switched on, in both views; click it again to switch all rounds back on |
+| Click a number | Keep only those rounds switched on, in every view; click it again to switch all rounds back on |
 
 A number marks a **repeated throw**: grenades of one type that landed on practically the same
 spot in three rounds or more, wherever they were thrown from. It counts rounds, so two in the
@@ -173,6 +177,26 @@ is a grenade with no recorded effect, such as a molotov that burned out in the a
 multi-floor maps throws made from the level that is not shown are dimmed; the level is the
 player's at the throw, since the data has no height for the landing. A grenade whose flight is
 missing from the input is not shown.
+
+#### Duel view
+
+The third position of the switch, **Duels**, shows **every kill and death of the player** in
+the rounds switched on: a line from a dot (who got the kill) to a cross (who died). The color
+is the side that got the kill, as in the kill feed, so the player's kills have the color of
+their side and their deaths the other one.
+
+| Input | Action |
+|---|---|
+| **Kills / Deaths** (right panel) | Show or hide each |
+| **Openings only** | Keep only the duels that were the first kill of their round |
+| Two handles in place of the timeline | Show only duels between those two round times (shared with the utility view) |
+| Hover a line | Highlight it; the tooltip gives round, opponent, weapon, headshot, round clock and whether it was the opening |
+| Click it | Leave the mode and open that round 2 s before the kill |
+
+The kills and deaths shown are counted next to the handles and per round in the list. Only
+kills between the two sides count: suicides, falls, the bomb and team kills are left out, so the
+numbers can be lower than on the scoreboard. On multi-floor maps duels with the player on the
+level that is not shown are dimmed.
 
 ### Header Bar
 
@@ -268,7 +292,8 @@ from the flashbang that went off on that tick when there is exactly one. See
 cmd/demoview/main.go          CLI: flag parsing, file I/O
 internal/demo/parser.go       .dem → DemoData (uses demoinfocs-golang v5)
 internal/demo/unified_reader.go .csdem.gz → DemoData
-internal/demo/normalize.go    clean-up shared by both inputs (teams, side swaps, score, repeated flashes, blind events)
+internal/demo/csraw2_reader.go .csraw2.tar → DemoData
+internal/demo/normalize.go    clean-up shared by all inputs (teams, side swaps, score, repeated flashes, blind events)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → HTML
 internal/viewer/template.html self-contained HTML/JS viewer

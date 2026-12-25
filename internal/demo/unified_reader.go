@@ -42,6 +42,8 @@ type csdemRound struct {
 	Number        int `json:"n"`
 	FreezeEndTick int `json:"freeze_end_tick"`
 	Winner        int `json:"winner"` // 2=T, 3=CT
+
+	Void bool `json:"-"` // set by the .csraw2.tar reader only
 }
 
 // csdemKill mirrors UnifiedKill — viewer uses positions and player indices.
@@ -61,6 +63,8 @@ type csdemKill struct {
 	KY       int    `json:"ky"`
 	VX       int    `json:"vx"`
 	VY       int    `json:"vy"`
+
+	WB bool `json:"-"` // wallbang; set by the .csraw2.tar reader only
 }
 
 // csdemFrame holds one 16-tick position keyframe.
@@ -214,6 +218,7 @@ func csdemToDemoData(m *csdemMatch) *DemoData {
 			Num:       r.Number,
 			Winner:    winner,
 			FreezeEnd: r.FreezeEndTick,
+			Void:      r.Void,
 		}
 	}
 
@@ -280,6 +285,7 @@ func csdemToDemoData(m *csdemMatch) *DemoData {
 			NoScope:       k.NS,
 			ThroughSmoke:  k.TS,
 			AttackerBlind: k.AB,
+			Wallbang:      k.WB,
 		})
 		if ai < len(data.Stats) {
 			data.Stats[ai].K++

@@ -50,6 +50,7 @@ type Round struct {
 	Swap      bool           `json:"swap,omitempty"`  // the teams changed sides before this round
 	Knife     bool           `json:"knife,omitempty"` // knife round (not counted in the score)
 	Void      bool           `json:"void,omitempty"`  // not a real round: restart, broken recording or round replayed later (not counted in the score)
+	Label     int            `json:"no,omitempty"`    // number to show, set when the page holds only this round
 	FreezeEnd int            `json:"fe"`              // tick when freeze time ended
 	Frames    []Frame        `json:"frames"`
 	Kills     []Kill         `json:"kills"`

@@ -5,6 +5,19 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **`.csraw2.tar` input**, alone or with `-dir`, so demos whose `.dem` is gone can be watched.
+  Rounds, score, kills, grenades, throw arcs and shots match those of the `.dem`. Archives
+  older than schema 2.5.0 do not say what a player holds or who carries the bomb: both are
+  worked out from pickups, throws and deaths, so a drop for a teammate can be missed.
+  (2026-12-25)
+- **`-round N`** — writes a page with a single round, which keeps its number and score.
+  (2026-12-25)
+- **Duel view** in stacked rounds mode — `Duels`, next to `Rounds` and `Utility`, shows every
+  kill and death of the chosen player at once, as a line from the killer to the victim in the
+  color of the side that got the kill. Kills and deaths can be hidden, `Openings only` keeps
+  the first kill of each round, and the round-time window is shared with the utility view.
+  Hovering a line gives the round, opponent, weapon and time; clicking opens that round 2 s
+  before it. (2026-12-25)
 - **Round filter** — the `Filter` button at the end of the round strip, or `F`, keeps only
   the rounds with a given result, plant site (or no plant) or AWP. In the normal view the
   other rounds are dimmed and skipped by ◀ ▶; in stacked rounds mode they leave the map and
@@ -62,6 +75,7 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 - Weapon-icon extraction tooling and a `Makefile` for the viewer assets. (2026-06-03)
 
 ### Fixed
+- The M4A1-S and the molotov show their icon, not the name `M4A1` or `Molotov`. (2026-12-25)
 - **Side swaps and score** — the round strip divider now marks every real side swap
   (half-time, each overtime swap, after a knife round) instead of guessing half-time from
   the score, which was one round early for `.csdem.gz` input. The header score is now
