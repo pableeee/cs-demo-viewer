@@ -5,6 +5,11 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 ## Unreleased
 
 ### Added
+- **Round filter** — the `Filter` button at the end of the round strip, or `F`, keeps only
+  the rounds with a given result, plant site (or no plant) or AWP. In the normal view the
+  other rounds are dimmed and skipped by ◀ ▶; in stacked rounds mode they leave the map and
+  the list, and the result and the AWP are those of the chosen player. The button shows how
+  many rounds match, and closing the filter clears it. (2026-12-22)
 - **Utility view** in stacked rounds mode — a `Rounds` / `Utility` switch shows every grenade
   the chosen player threw in the rounds switched on as one still picture: throw line plus
   landing spot, colored by type. Grenade types can be hidden and two handles in place of the

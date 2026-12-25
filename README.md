@@ -54,6 +54,7 @@ Flags must come **before** the positional argument (standard Go `flag` behavior)
 | **Timeline scrubber** | Jump to any point in the round |
 | **0.5× 1× 2× 4× 8×** speed buttons | Change playback speed |
 | **Upper / Lower** button | Toggle radar level (multi-floor maps only) |
+| **Filter** button / `F` key | Show or clear the round filter (see **Round Filter**) |
 | **Stack** button / `S` key | Toggle stacked rounds mode (see **Stacked Rounds**) |
 | **Stats** button | Toggle the per-round stats panel |
 
@@ -78,6 +79,28 @@ anchored to the map across zoom, pan and window resize. They are not saved.
 | **Clear** button / `C` key | Remove all strokes |
 | `Esc` | Exit draw mode |
 
+### Round Filter
+
+The **Filter** button at the end of the round strip (`F` key) opens a row of buttons that
+keep only some rounds. Buttons of one group are alternatives (`Plant A` + `Plant B` = the
+bomb was planted at either site); different groups add up (`T won` + `Plant A`).
+
+| Group | Normal view | Stacked rounds |
+|---|---|---|
+| Result | **CT won**, **T won** | **Won**, **Lost**, for the chosen player |
+| Bomb | **Plant A**, **Plant B**, **No plant** | the same |
+| AWP | **CT AWP**, **T AWP**: someone on that side | **AWP**: the chosen player |
+
+- In the normal view the other rounds are dimmed in the strip and skipped by **◀ ▶** and
+  `←` `→`; clicking one still opens it.
+- In stacked rounds the other rounds leave the map and the list, in both views of the mode.
+- The button shows how many rounds match. An option that no round has is disabled.
+- Closing the filter clears it. Going into or out of stacked rounds keeps the result and the
+  bomb choices; each view has its own AWP choice.
+- "AWP" means the AWP was in hand at some point in the first 20 seconds after freeze time, so
+  one picked up later in the round does not count. Knife rounds and rounds that do not count
+  never match.
+
 ### Stacked Rounds
 
 Shows **one player on one side in every round at once**, on a shared clock that starts at
@@ -87,7 +110,7 @@ default, which routes and timings repeat, and which utility is thrown from where
 | Input | Action |
 |---|---|
 | **Stack** button / `S` key | Enter or leave the mode. The first time, the right panel asks for a player: click a player row and the mode opens for that player, on the side they are playing in the current round. Later it reopens the last player and side |
-| Player selector, **CT** / **T** buttons (right panel) | Change the player or the side; each button shows how many rounds the player has on that side |
+| Player selector, **CT** / **T** buttons (right panel) | Change the player or the side; each button shows how many rounds the player has on that side (with a filter on, how many match) |
 | **Play / Pause**, `Space`, speed buttons, timeline scrubber | Drive the shared clock; its length is the longest round shown |
 | **◀ ▶** buttons, `←` `→` keys | Step the clock 2 s back / forward |
 | **Round strip**, or a round in the right-panel list | Switch a round on or off; in the strip, rounds on the other side, knife rounds, rounds that do not count and rounds the player did not play are dimmed and inert |

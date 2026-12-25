@@ -532,7 +532,7 @@ light color) and the death mark dimmer.
 
 **Controls.** The round strip and the rows of the round list toggle membership in
 `stack.off` (kept across a side change, cleared when the player changes); rounds without a
-track on the chosen side are inert. Dots and death marks drawn in a frame are kept in
+track on the chosen side, or left out by the round filter, are inert. Dots and death marks drawn in a frame are kept in
 `stack.hits` (canvas pixels) for the hover tooltip and for the click that opens a round:
 `framePosAtTick()` converts `base + t` back to a frame position, the inverse of
 `currentTick()`. Entering pauses the single-round playback; changing the player or the side
@@ -544,7 +544,7 @@ timeline). `renderUtil()` draws every throw in `nades` of the tracks shown, at o
 without a clock: `stack.t` is neither used nor changed. The filters live in `util` and are
 kept across player, side and view changes: `offKinds`, and a window of whole seconds since
 freeze end, both ends included, compared with the second of the throw. The scale of the
-window is the longest round of the side, switched off or not, so the handles do not move with
+window is the longest round of the side, switched off or filtered out or not, so the handles do not move with
 the rounds; the last position is stored as `Infinity`. Smokes and fires are drawn at their
 world radius, flash and HE as a small ring of fixed size, a throw with no paired effect as a
 dot at the end of its trail. Color only encodes the type. Detonations and trails have no `z`,
@@ -573,6 +573,33 @@ the mode's panel changes it.
 button or a dragged timeline keeps the focus. `S`, and `Esc` while the mode is on or a
 player is being picked, are therefore handled before that check, for every target except
 the dropdown (which uses both keys itself). The other keys are unchanged.
+
+---
+
+## Round Filter
+
+Works in the single-round view and in stacked rounds mode, from data the page already has.
+`filt` holds one set of values per group (`res`, `site`, `awp`); `filterChips()` lists the
+buttons of the current view and `filterMatch(ri)` is true when, for every group with a value
+on, the round has one of them. Only values with a button in the current view count.
+
+- **Result.** Stored as the winner (`'CT'` / `'T'`) in the single-round view and as `'won'` /
+  `'lost'` in the mode; `enterStack()` and `exitStack()` translate one into the other with
+  the player's side.
+- **Plant site.** The site of the round's first `planted` action.
+- **AWP.** The data has the weapon in hand, not the inventory. A player counts if the AWP is
+  their active weapon in a frame of the first `AWP_START_SEC` seconds after freeze end: most
+  buyers have taken it out by then, and nearly all first sightings after that are pick-ups.
+  The single-round view asks for anyone on a side, the mode for the stacked player.
+
+`roundFact()` computes the last two once per round. In the single-round view a round that does
+not match only gets the class `f-out` and is skipped by `changeRound()`. In the mode
+`stackPickTracks()` leaves it out of `stack.tracks`, so the map, the list, the clock's length
+and the repeated throws follow with no code of their own; `stack.off` is a separate choice
+and survives the filter. Closing the filter clears it, so none is ever on without being seen.
+
+The filter can add a line to the controls, so the canvas is resized by a `ResizeObserver` on
+its container instead of the window's `resize` event.
 
 ---
 
@@ -700,6 +727,7 @@ Lower level Z thresholds:
 | `STACK_GAP_TICKS` | 64 | Stacked rounds: longest hole between samples that is interpolated |
 | `STACK_SEEK_TICKS` | 128 | Stacked rounds: ◀ ▶ step (2 s) |
 | `STACK_NADE_R` | 150 | Stacked rounds: max world distance from a throw's resting point to its effect |
+| `AWP_START_SEC` | 20 | Round filter: an AWP first in hand later than this does not count |
 | `UTIL_LEAD_TICKS` | 128 | Utility view: a throw opens its round this long before it (2 s) |
 | `UTIL_HIT_PX` | 7 | Utility view: pointer distance to a throw line that counts as hover |
 | `UTIL_GROUP_R` | 80 | Utility view: world distance from the central landing spot within which throws are a repeat |

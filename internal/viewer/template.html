@@ -60,11 +60,15 @@ canvas.drawing{cursor:cell}
 #tooltip{max-width:260px;overflow:hidden;text-overflow:ellipsis;position:absolute;background:rgba(13,17,23,0.92);border:1px solid #30363d;border-radius:4px;padding:4px 8px;font-size:11px;pointer-events:none;display:none;white-space:nowrap;z-index:10}
 #controls{padding:6px 16px 8px;background:#161b22;border-top:1px solid #30363d;display:flex;flex-direction:column;gap:6px;flex-shrink:0}
 #controls-row{display:flex;align-items:center;gap:10px;min-height:32px}
+#strip-row{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+#filter-bar{display:flex;flex-wrap:wrap;gap:3px;align-items:center;margin-left:auto}
+#filter-bar .mode-btn{height:20px;padding:0 7px}
 #round-strip{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
 .rnd-btn{width:24px;height:20px;border-radius:3px;border:1px solid #30363d;background:#21262d;color:#8b949e;font-size:10px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;padding:0}
 .rnd-btn:hover{background:#30363d;color:#e6edf3}
 .rnd-btn.ct{border-bottom:2px solid #4fc3f7}.rnd-btn.t{border-bottom:2px solid #ff9800}
 .rnd-btn.active{background:#1f6feb;border-color:#1f6feb;color:#fff}
+.rnd-btn.f-out{opacity:.25}
 .rnd-half{width:1px;height:16px;background:#484f58;margin:0 3px;flex-shrink:0}
 .round-nav{display:flex;align-items:center;gap:4px}
 .nav-btn{background:#21262d;border:1px solid #30363d;color:#e6edf3;width:26px;height:26px;border-radius:4px;cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center}
@@ -201,7 +205,7 @@ body.stack-util #timers,body.stack-util .nav-btn,body.stack-util #play-btn,body.
   </div>
 </div>
 <div id="controls">
-  <div id="round-strip"></div>
+  <div id="strip-row"><div id="round-strip"></div><div id="filter-bar"></div></div>
   <div id="controls-row">
   <div class="round-nav">
     <button class="nav-btn" onclick="changeRound(-1)">&#9664;</button>
@@ -373,6 +377,15 @@ const stack = {
 // Filters of the utility view, kept across player, side and view changes. The window is in
 // whole seconds since freeze end, both ends included.
 const util = { offKinds: new Set(), from: 0, to: Infinity };
+// Round filter, shared by the single-round view and stacked rounds mode. Values of one set are
+// alternatives; the sets add up. An empty set does not filter.
+const AWP_START_SEC = 20;  // an AWP first in hand later than this was most likely picked up
+const filt = {
+  open: false,
+  res: new Set(),   // 'CT' / 'T' (winner) in the single-round view, 'won' / 'lost' in the mode
+  site: new Set(),  // 'A', 'B', '' (no plant)
+  awp: new Set(),   // 'CT' / 'T' (anyone on that side), 'me' (the stacked player; only in the mode)
+};
 function utilOn() { return stack.on && stack.view === 'util'; }
 
 // ── Canvas ────────────────────────────────────────────────────────────────────
@@ -412,7 +425,8 @@ let radarLowerReady = false;
   buildRoundStrip();
   buildEventMarks(DEMO.rounds[roundIdx]);
   resizeCanvas();
-  window.addEventListener('resize', resizeCanvas);
+  // Not the window's resize event: the controls also change height when the filter opens.
+  new ResizeObserver(resizeCanvas).observe(document.getElementById('canvas-wrap'));
   canvas.addEventListener('mousemove', onMouseMove);
 })();
 
@@ -1070,6 +1084,11 @@ function framePosAtTick(round, tick) {
 
 function stackShown() { return stack.tracks.filter(tr => !stack.off.has(tr.ri)); }
 
+// The rounds of the chosen side that pass the filter. The others do not exist for the mode.
+function stackPickTracks() {
+  stack.tracks = stack.all.filter(tr => tr.side === stack.side && filterMatch(tr.ri));
+}
+
 // Recompute everything that depends on the set of rounds shown.
 function stackRefresh() {
   stack.len = Math.max(0, ...stackShown().map(tr => tr.endT));
@@ -1103,8 +1122,9 @@ function enterStack(pidx, side) {
   if (pidx !== stack.pidx) stack.off.clear();
   stack.pidx = pidx;
   stack.side = side;
-  stack.tracks = stack.all.filter(tr => tr.side === side);
   stack.on = true;
+  if (entering) filt.res = new Set([...filt.res].map(w => w === side ? 'won' : 'lost'));
+  stackPickTracks();
   stack.pick = false;
   document.body.classList.remove('stack-pick');
   document.body.classList.add('stack');
@@ -1121,6 +1141,8 @@ function enterStack(pidx, side) {
 function exitStack() {
   if (!stack.on) return;
   stack.on = false;
+  const other = stack.side === 'CT' ? 'T' : 'CT';
+  filt.res = new Set([...filt.res].map(v => v === 'won' ? stack.side : other));
   playing = false;
   document.body.classList.remove('stack', 'stack-util');
   document.getElementById('stack-btn').classList.remove('active');
@@ -1195,10 +1217,10 @@ function buildStackPanel() {
   sel.value = stack.pidx;
   for (const sd of ['CT', 'T']) {
     const btn = document.getElementById(sd === 'CT' ? 'stk-ct' : 'stk-t');
-    const n = stack.all.filter(tr => tr.side === sd).length;
-    btn.textContent = sd + ' ' + n;
-    btn.disabled = n === 0;
-    btn.classList.toggle('active', n > 0 && sd === stack.side);
+    const played = stack.all.filter(tr => tr.side === sd);
+    btn.textContent = sd + ' ' + played.filter(tr => filterMatch(tr.ri, sd)).length;
+    btn.disabled = played.length === 0;
+    btn.classList.toggle('active', played.length > 0 && sd === stack.side);
   }
   const list = document.getElementById('stack-list');
   const color = stack.side === 'CT' ? CT_COLOR : T_COLOR;
@@ -1209,7 +1231,7 @@ function buildStackPanel() {
     return `<div class="stk-row${stack.off.has(tr.ri) ? ' off' : ''}" data-ri="${tr.ri}">` +
       `<span class="stk-sw ${res}" style="background-color:${color}">${tr.num}</span>` +
       `<span class="stk-res">${res}</span><span class="stk-st"></span></div>`;
-  }).join('') || '<div class="stk-note">No rounds to show.</div>';
+  }).join('') || `<div class="stk-note">No rounds ${filterOn() ? 'match the filter' : 'to show'}.</div>`;
   stack.stateEls = Array.from(list.querySelectorAll('.stk-st'));
 }
 
@@ -1462,10 +1484,10 @@ function toggleUtilKind(kind) {
   render();
 }
 
-// Last second of the window's scale: the longest round of the side, switched off or not, so
-// that switching rounds does not move the handles.
+// Last second of the window's scale: the longest round of the side, switched off or filtered
+// out or not, so that choosing rounds does not move the handles.
 function utilMaxSec() {
-  return Math.floor(Math.max(0, ...stack.tracks.map(tr => tr.endT)) / STACK_TPS);
+  return Math.floor(Math.max(0, ...stack.all.filter(tr => tr.side === stack.side).map(tr => tr.endT)) / STACK_TPS);
 }
 
 // The two handles push against each other. The last position means no upper limit.
@@ -2193,7 +2215,10 @@ function updatePlayBtn() {
 function changeRound(delta) {
   if (utilOn()) return;
   if (stack.on) { stackSeek(delta * STACK_SEEK_TICKS); return; }
-  gotoRound(roundIdx + delta);
+  // With a filter on, to the next round that passes it.
+  let next = roundIdx + delta;
+  while (next >= 0 && next < DEMO.rounds.length && !filterMatch(next)) next += delta;
+  gotoRound(next);
 }
 
 function gotoRound(next) {
@@ -2258,7 +2283,97 @@ function updateRoundStrip() {
     b.classList.toggle('stk-on',  inStack && !stack.off.has(i));
     b.classList.toggle('stk-off', inStack && stack.off.has(i));
     b.classList.toggle('stk-na',  stack.on && !inStack);
+    b.classList.toggle('f-out',   !stack.on && !filterMatch(i));
   });
+  buildFilterBar();
+}
+
+// ── Round filter ──────────────────────────────────────────────────────────────
+// What the filter needs to know of a round: plant site ('' = no plant) and who started it with
+// an AWP, as player index → side. The data has the weapon in hand, not the inventory.
+const roundFacts = new Map();
+function roundFact(ri) {
+  let fact = roundFacts.get(ri);
+  if (fact) return fact;
+  const round = DEMO.rounds[ri], plant = (round.bomb || []).find(ba => ba[BA_ACT] === 1);
+  fact = { site: plant ? plant[BA_SITE] || '?' : '', awp: new Map() };
+  const base = round.fe || (round.frames[0] || {}).tick;
+  for (const f of round.frames) {
+    if (f.tick < base) continue;
+    if (f.tick > base + AWP_START_SEC * 64) break;
+    for (const ps of f.p) if (psAlive(ps) && ps[PS_WEP] === 'AWP') fact.awp.set(ps[PS_IDX], psTeam(ps));
+  }
+  roundFacts.set(ri, fact);
+  return fact;
+}
+
+// The filter's buttons in the current view: [set, value, label, title], by group.
+function filterChips() {
+  const site = [['site', 'A', 'Plant A', 'Bomb planted at A'], ['site', 'B', 'Plant B', 'Bomb planted at B'],
+                ['site', '', 'No plant', 'Bomb not planted']];
+  const s = AWP_START_SEC + ' seconds';
+  return stack.on
+    ? [[['res', 'won', 'Won', 'Rounds the player won'], ['res', 'lost', 'Lost', 'Rounds the player lost']], site,
+       [['awp', 'me', 'AWP', 'The player had an AWP in hand in the first ' + s]]]
+    : [[['res', 'CT', 'CT won', 'Rounds won by CT'], ['res', 'T', 'T won', 'Rounds won by T']], site,
+       [['awp', 'CT', 'CT AWP', 'A CT had an AWP in hand in the first ' + s],
+        ['awp', 'T', 'T AWP', 'A T had an AWP in hand in the first ' + s]]];
+}
+
+// Whether a round has one of the filter's values, seen from a side in stacked rounds mode.
+function roundHas(ri, set, v, side) {
+  const round = DEMO.rounds[ri];
+  if (round.knife || round.void) return false;
+  if (set === 'res') return !!round.w && (v === 'won' ? round.w === side : v === 'lost' ? round.w !== side : round.w === v);
+  const fact = roundFact(ri);
+  if (set === 'site') return fact.site === v;
+  return v === 'me' ? fact.awp.has(stack.pidx) : [...fact.awp.values()].includes(v);
+}
+
+function filterOn() { return filterChips().some(g => g.some(([set, v]) => filt[set].has(v))); }
+
+function filterMatch(ri, side = stack.side) {
+  return filterChips().every(g => {
+    const on = g.filter(([set, v]) => filt[set].has(v));
+    return !on.length || on.some(([set, v]) => roundHas(ri, set, v, side));
+  });
+}
+
+function applyFilter() {
+  if (stack.on) { stackPickTracks(); stackRefresh(); render(); }
+  else updateRoundStrip();
+}
+
+function toggleFilterValue(set, v) {
+  if (!filt[set].delete(v)) filt[set].add(v);
+  applyFilter();
+}
+
+// Closing the filter clears it, so that no filter is ever on without being seen.
+function toggleFilter() {
+  if (!DEMO) return;
+  filt.open = !filt.open;
+  if (!filt.open) for (const set of ['res', 'site', 'awp']) filt[set].clear();
+  applyFilter();
+}
+
+function buildFilterBar() {
+  const played = stack.on ? stack.all.filter(tr => tr.side === stack.side).map(tr => tr.ri)
+    : DEMO.rounds.map((_, i) => i);
+  let html = '';
+  if (filt.open) for (const g of filterChips()) {
+    for (const [set, v, label, title] of g) {
+      const on = filt[set].has(v);
+      // Nothing to find with it: out of reach, unless it has to be switched off.
+      const none = !on && !played.some(ri => roundHas(ri, set, v, stack.side));
+      html += `<button class="mode-btn${on ? ' active' : ''}" title="${title}"${none ? ' disabled' : ''} onclick="toggleFilterValue('${set}','${v}')">${label}</button>`;
+    }
+    html += '<div class="rnd-half"></div>';
+  }
+  const n = filterOn() ? ' · ' + played.filter(ri => filterMatch(ri)).length : '';
+  html += `<button id="filter-btn" class="mode-btn${filt.open ? ' active' : ''}" title="${
+    filt.open ? 'Clear and close the filter (F)' : 'Filter rounds (F)'}" onclick="toggleFilter()">Filter${n}</button>`;
+  document.getElementById('filter-bar').innerHTML = html;
 }
 
 function updateRoundLabel() {
@@ -2420,6 +2535,7 @@ document.addEventListener('keydown', e => {
   // control keeps it); a focused dropdown uses both keys itself.
   if (e.target.tagName !== 'SELECT') {
     if (e.code === 'KeyS' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleStack(); return; }
+    if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { toggleFilter(); return; }
     if (e.code === 'Escape' && (stack.on || stack.pick)) {
       if (drawMode) toggleDraw(); else if (stack.on) exitStack(); else setStackPick(false);
       return;
