@@ -4,7 +4,7 @@ go 1.24.9
 
 require (
 	github.com/markus-wa/demoinfocs-golang/v5 v5.3.0
-	github.com/pable/csraw v0.0.0
+	github.com/pableeee/csraw v0.1.0
 )
 
 require (
@@ -29,6 +29,3 @@ require (
 	golang.org/x/sys v0.38.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
-
-// The CSRaw format module has no remote: it is the checkout next to this one.
-replace github.com/pable/csraw => ../csraw

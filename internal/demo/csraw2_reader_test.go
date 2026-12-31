@@ -3,7 +3,7 @@ package demo
 import (
 	"testing"
 
-	"github.com/pable/csraw"
+	"github.com/pableeee/csraw"
 )
 
 // raw2Fixture is a one-round match: T slot 0 carries the bomb and throws a molotov,

@@ -144,7 +144,7 @@ where the fire starts. The `.dem` parser reads the thrower from the fire itself.
 
 ### `.csraw2.tar` input (`internal/demo/csraw2_reader.go`)
 
-The archive is read with the `csraw` module (`github.com/pable/csraw`, which owns the
+The archive is read with the `csraw` module (`github.com/pableeee/csraw`, which owns the
 format and its spec), asking only for the eleven streams the viewer draws from. It is
 then turned into the unified match and goes through the same conversion as `.csdem.gz`,
 plus what that format does not carry: wallbangs, damage, and void rounds (from the

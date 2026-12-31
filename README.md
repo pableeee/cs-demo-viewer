@@ -14,13 +14,8 @@ go build -o demoview ./cmd/demoview/
 
 Requires Go 1.24+.
 
-The `.csraw2.tar` reader is the [`csraw`](https://github.com/pableeee/csraw) module, a separate
-repository. `go.mod` points at a checkout next to this one
-(`replace github.com/pable/csraw => ../csraw`), so clone it to `../csraw` before building:
-
-```sh
-git clone https://github.com/pableeee/csraw ../csraw
-```
+The `.csraw2.tar` reader is the [`csraw`](https://github.com/pableeee/csraw) module, which `go build`
+downloads like any other.
 
 ## Usage
 
