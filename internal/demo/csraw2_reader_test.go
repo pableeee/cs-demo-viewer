@@ -1,44 +1,48 @@
 package demo
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/pable/csraw"
+)
 
 // raw2Fixture is a one-round match: T slot 0 carries the bomb and throws a molotov,
 // CT slot 5 kills them.
-func raw2Fixture() *raw2Match {
-	m := &raw2Match{header: raw2Header{
-		Version: csraw2Version, Map: "de_mirage",
+func raw2Fixture() *csraw.Match {
+	m := &csraw.Match{Header: csraw.Header{
+		CSRawVersion: csraw.Version, Map: "de_mirage",
 		WeaponTable: map[string]string{"1": "AK-47", "2": "C4", "3": "Molotov", "4": "M4A4", "5": "Flashbang"},
-		Rounds:      []raw2Round{{N: 1, FreezeEndTick: 100, EndTick: 400, Winner: "CT", CTScoreAfter: 1}},
+		Rounds:      []csraw.Round{{N: 1, FreezeEndTick: 100, EndTick: 400, Winner: "CT", CTScoreAfter: 1}},
 	}}
 	for slot := 0; slot < 10; slot++ {
-		m.header.Players = append(m.header.Players, raw2Player{Slot: slot, SteamID: string(rune('a' + slot))})
+		m.Header.Players = append(m.Header.Players, csraw.Player{Slot: uint8(slot), SteamID: string(rune('a' + slot))})
 	}
 	for tick := 80; tick <= 400; tick += 4 {
 		for slot := 0; slot < 10; slot++ {
 			if slot == 0 && tick > 300 {
 				continue // no rows after death
 			}
-			s := raw2Sample{Tick: int32(tick), Round: 1, PlayerSlot: uint8(slot), Team: 1, HP: 100,
+			s := csraw.PlayerSample{Tick: int32(tick), Round: 1, PlayerSlot: uint8(slot), Team: 1, HP: 100,
 				PosX: int16(tick), YawDeg: -9000, ActiveWeaponID: 1}
 			if slot >= 5 {
 				s.Team, s.ActiveWeaponID = 2, 4
 			}
-			m.samples = append(m.samples, s)
+			m.PlayerSamples = append(m.PlayerSamples, s)
 		}
 	}
-	m.pickups = []raw2Pickup{
+	m.ItemPickups = []csraw.ItemPickup{
 		{Tick: 50, Round: 1, PlayerSlot: 0, ItemID: 2},
 		{Tick: 60, Round: 1, PlayerSlot: 0, ItemID: 3},
 		{Tick: 60, Round: 1, PlayerSlot: 0, ItemID: 5},
 		{Tick: 61, Round: 1, PlayerSlot: 0, ItemID: 5},
 	}
-	m.throws = []raw2Throw{{Tick: 150, Round: 1, ThrowerSlot: 0, GrenadeType: 4, ProjectileID: 7}}
-	m.projectiles = []raw2Projectile{
+	m.GrenadeThrows = []csraw.GrenadeThrow{{Tick: 150, Round: 1, ThrowerSlot: 0, GrenadeType: 4, ProjectileID: 7}}
+	m.ProjectileSamples = []csraw.ProjectileSample{
 		{Tick: 150, ProjectileID: 7, PosX: 0}, {Tick: 180, ProjectileID: 7, PosX: 300}, {Tick: 200, ProjectileID: 7, PosX: 500},
 	}
-	m.detonations = []raw2Detonation{{Tick: 202, Round: 1, GrenadeType: 4, PosX: 510}}
-	m.kills = []raw2Kill{{Tick: 298, Round: 1, KillerSlot: 5, VictimSlot: 0, AssisterSlot: -1, WeaponID: 4, IsWallbang: true}}
-	m.damages = []raw2Damage{
+	m.GrenadeDetonations = []csraw.GrenadeDetonate{{Tick: 202, Round: 1, GrenadeType: 4, PosX: 510}}
+	m.Kills = []csraw.Kill{{Tick: 298, Round: 1, KillerSlot: 5, VictimSlot: 0, AssisterSlot: -1, WeaponID: 4, IsWallbang: true}}
+	m.Damages = []csraw.Damage{
 		{Tick: 298, Round: 1, AttackerSlot: 5, VictimSlot: 0, HealthDamage: 100},
 		{Tick: 298, Round: 1, AttackerSlot: 5, VictimSlot: 6, HealthDamage: 30}, // teammate
 	}
@@ -82,7 +86,7 @@ func TestRaw2ToDemoData(t *testing.T) {
 func TestRaw2InventorySnapshot(t *testing.T) {
 	m := raw2Fixture()
 	// The snapshot wins over the pickups: one flash was given away.
-	m.items = []raw2Item{{Tick: 100, Round: 1, PlayerSlot: 0, Reason: 1, WeaponID: 5, Count: 1}}
+	m.Inventory = []csraw.InventoryItem{{Tick: 100, Round: 1, PlayerSlot: 0, Reason: 1, WeaponID: 5, Count: 1}}
 	if u := raw2ToDemoData(m).Rounds[0].Frames[0].Players[0].Utility; u != 1<<2 {
 		t.Errorf("utility = %b, want one flash", u)
 	}

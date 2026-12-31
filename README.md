@@ -14,6 +14,10 @@ go build -o demoview ./cmd/demoview/
 
 Requires Go 1.24+.
 
+The `.csraw2.tar` reader is the `csraw` module, a separate repository. `go.mod` points at
+a checkout next to this one (`replace github.com/pable/csraw => ../csraw`), so it must be
+at `../csraw`.
+
 ## Usage
 
 ```sh
@@ -293,7 +297,7 @@ from the flashbang that went off on that tick when there is exactly one. See
 cmd/demoview/main.go          CLI: flag parsing, file I/O
 internal/demo/parser.go       .dem → DemoData (uses demoinfocs-golang v5)
 internal/demo/unified_reader.go .csdem.gz → DemoData
-internal/demo/csraw2_reader.go .csraw2.tar → DemoData
+internal/demo/csraw2_reader.go .csraw2.tar → DemoData (read with the csraw module)
 internal/demo/normalize.go    clean-up shared by all inputs (teams, side swaps, score, repeated flashes, blind events)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → HTML

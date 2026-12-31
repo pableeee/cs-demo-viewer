@@ -4,7 +4,7 @@ go 1.24.9
 
 require (
 	github.com/markus-wa/demoinfocs-golang/v5 v5.3.0
-	github.com/parquet-go/parquet-go v0.29.0
+	github.com/pable/csraw v0.0.0
 )
 
 require (
@@ -21,6 +21,7 @@ require (
 	github.com/oklog/ulid/v2 v2.1.1 // indirect
 	github.com/parquet-go/bitpack v1.0.0 // indirect
 	github.com/parquet-go/jsonlite v1.0.0 // indirect
+	github.com/parquet-go/parquet-go v0.29.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.21 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/twpayne/go-geom v1.6.1 // indirect
@@ -28,3 +29,6 @@ require (
 	golang.org/x/sys v0.38.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
+
+// The CSRaw format module has no remote: it is the checkout next to this one.
+replace github.com/pable/csraw => ../csraw

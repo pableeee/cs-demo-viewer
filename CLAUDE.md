@@ -11,6 +11,10 @@ cd cs-demo-viewer
 go build -o demoview ./cmd/demoview/
 ```
 
+The `.csraw2.tar` format (types, reader, spec) is the `csraw` module, a repository of its
+own with no remote. `go.mod` replaces `github.com/pable/csraw` with `../csraw`, so that
+checkout must sit next to this one. Format changes are made there, never here.
+
 ## Usage
 
 ```sh
@@ -42,7 +46,7 @@ The viewer's Upper/Lower toggle shows the appropriate level.
 cmd/demoview/main.go          entry point, flag parsing
 internal/demo/parser.go       .dem → DemoData (demoinfocs-golang v5)
 internal/demo/unified_reader.go .csdem.gz → DemoData
-internal/demo/csraw2_reader.go .csraw2.tar → DemoData (through the .csdem.gz conversion)
+internal/demo/csraw2_reader.go .csraw2.tar → DemoData (read with the csraw module, then through the .csdem.gz conversion)
 internal/demo/normalize.go    clean-up shared by all inputs (teams, side swaps, score, flashes)
 internal/maps/maps.go         map metadata + go:embed radar PNGs
 internal/viewer/viewer.go     DemoData + map → self-contained HTML

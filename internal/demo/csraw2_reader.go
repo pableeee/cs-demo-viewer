@@ -1,179 +1,26 @@
 package demo
 
 import (
-	"archive/tar"
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"sort"
-	"strconv"
 
-	"github.com/parquet-go/parquet-go"
-)
-
-// ── Local structs matching the .csraw2.tar archive ───────────────────────────
-// A .csraw2.tar holds header.json plus one parquet file per stream (spec:
-// go-cs-metrics/docs/csraw-v2-spec.md). Only the columns the viewer needs are
-// declared; a column the file does not have reads as zero.
-
-const csraw2Version = 2
-
-type raw2Header struct {
-	Version     int               `json:"csraw_version"`
-	Map         string            `json:"map"`
-	Players     []raw2Player      `json:"players"`
-	Rounds      []raw2Round       `json:"rounds"`
-	WeaponTable map[string]string `json:"weapon_table"`
-}
-
-type raw2Player struct {
-	Slot    int    `json:"slot"`
-	SteamID string `json:"steam_id"`
-	Name    string `json:"name"`
-}
-
-type raw2Round struct {
-	N             int    `json:"n"`
-	FreezeEndTick int    `json:"freeze_end_tick"`
-	BombPlantTick int    `json:"bomb_plant_tick"`
-	EndTick       int    `json:"end_tick"`
-	Winner        string `json:"winner"`
-	CTScoreAfter  int    `json:"ct_score_after"`
-	TScoreAfter   int    `json:"t_score_after"`
-}
-
-type raw2Kill struct {
-	Tick            int32 `parquet:"tick"`
-	Round           int16 `parquet:"round"`
-	KillerSlot      int8  `parquet:"killer_slot"` // -1 = world
-	VictimSlot      uint8 `parquet:"victim_slot"`
-	AssisterSlot    int8  `parquet:"assister_slot"` // -1 = none
-	WeaponID        uint8 `parquet:"weapon_id"`
-	IsHeadshot      bool  `parquet:"is_headshot"`
-	IsWallbang      bool  `parquet:"is_wallbang"`
-	IsNoScope       bool  `parquet:"is_no_scope"`
-	IsThroughSmoke  bool  `parquet:"is_through_smoke"`
-	IsAttackerBlind bool  `parquet:"is_attacker_blind"`
-	FlashAssist     bool  `parquet:"flash_assist"`
-	KillerPosX      int16 `parquet:"killer_pos_x"`
-	KillerPosY      int16 `parquet:"killer_pos_y"`
-	VictimPosX      int16 `parquet:"victim_pos_x"`
-	VictimPosY      int16 `parquet:"victim_pos_y"`
-}
-
-type raw2Damage struct {
-	Tick         int32  `parquet:"tick"`
-	Round        int16  `parquet:"round"`
-	AttackerSlot int8   `parquet:"attacker_slot"` // -1 = world
-	VictimSlot   uint8  `parquet:"victim_slot"`
-	HealthDamage uint16 `parquet:"health_damage"`
-}
-
-type raw2Fire struct {
-	Tick        int32 `parquet:"tick"`
-	Round       int16 `parquet:"round"`
-	ShooterSlot uint8 `parquet:"shooter_slot"`
-}
-
-type raw2Flash struct {
-	Tick            int32  `parquet:"tick"`
-	Round           int16  `parquet:"round"`
-	AttackerSlot    uint8  `parquet:"attacker_slot"`
-	VictimSlot      uint8  `parquet:"victim_slot"`
-	FlashDurationMS uint16 `parquet:"flash_duration_ms"`
-}
-
-type raw2Throw struct {
-	Tick         int32  `parquet:"tick"`
-	Round        int16  `parquet:"round"`
-	ThrowerSlot  uint8  `parquet:"thrower_slot"`
-	GrenadeType  uint8  `parquet:"grenade_type"`
-	ProjectileID uint32 `parquet:"projectile_id"`
-}
-
-type raw2Detonation struct {
-	Tick         int32  `parquet:"tick"`
-	Round        int16  `parquet:"round"`
-	ProjectileID uint32 `parquet:"projectile_id"` // 0 for fires
-	GrenadeType  uint8  `parquet:"grenade_type"`
-	PosX         int16  `parquet:"pos_x"`
-	PosY         int16  `parquet:"pos_y"`
-}
-
-type raw2Bomb struct {
-	Tick   int32 `parquet:"tick"`
-	Round  int16 `parquet:"round"`
-	Action uint8 `parquet:"action"` // 1 plant begin … 5 explode
-	PosX   int16 `parquet:"pos_x"`
-	PosY   int16 `parquet:"pos_y"`
-	Site   uint8 `parquet:"site"` // 0 = A, 1 = B, 255 = none
-}
-
-type raw2Pickup struct {
-	Tick       int32 `parquet:"tick"`
-	Round      int16 `parquet:"round"`
-	PlayerSlot uint8 `parquet:"player_slot"`
-	ItemID     uint8 `parquet:"item_id"`
-}
-
-type raw2Sample struct {
-	Tick           int32  `parquet:"tick"`
-	Round          int16  `parquet:"round"`
-	PlayerSlot     uint8  `parquet:"player_slot"`
-	Team           uint8  `parquet:"team"` // 1 = T, 2 = CT
-	PosX           int16  `parquet:"pos_x"`
-	PosY           int16  `parquet:"pos_y"`
-	PosZ           int16  `parquet:"pos_z"`
-	YawDeg         int16  `parquet:"yaw_deg"` // 1/100 degree
-	HP             uint8  `parquet:"hp"`
-	Armor          uint8  `parquet:"armor"`
-	Flags          uint16 `parquet:"flags"`
-	ActiveWeaponID uint8  `parquet:"active_weapon_id"`
-	Money          uint16 `parquet:"money"`
-}
-
-type raw2Projectile struct {
-	Tick         int32  `parquet:"tick"`
-	ProjectileID uint32 `parquet:"projectile_id"`
-	Kind         uint8  `parquet:"kind"` // 0 = grenade, 1 = bomb
-	PosX         int16  `parquet:"pos_x"`
-	PosY         int16  `parquet:"pos_y"`
-}
-
-type raw2Item struct {
-	Tick       int32 `parquet:"tick"`
-	Round      int16 `parquet:"round"`
-	PlayerSlot uint8 `parquet:"player_slot"`
-	Reason     uint8 `parquet:"reason"` // 1 = freeze end, 2 = buy time end
-	WeaponID   uint8 `parquet:"weapon_id"`
-	Count      uint8 `parquet:"count"`
-}
-
-// raw2Match is the decoded content of one archive.
-type raw2Match struct {
-	header      raw2Header
-	kills       []raw2Kill
-	damages     []raw2Damage
-	fires       []raw2Fire
-	flashes     []raw2Flash
-	throws      []raw2Throw
-	detonations []raw2Detonation
-	bombs       []raw2Bomb
-	pickups     []raw2Pickup
-	samples     []raw2Sample
-	projectiles []raw2Projectile
-	items       []raw2Item // absent before schema 2.5.0
-}
-
-const (
-	raw2FlagHelmet  = 1 << 2
-	raw2FlagCarrier = 1 << 9 // always 0 before schema 2.5.0
+	"github.com/pable/csraw"
 )
 
 // ── LoadCSRaw2 ───────────────────────────────────────────────────────────────
+// A .csraw2.tar holds header.json plus one parquet file per stream. The format, its
+// types and its reader are the csraw module (spec: docs/csraw-v2-spec.md there).
+
+// raw2Streams are the streams the viewer draws from; the others are not read.
+var raw2Streams = []string{
+	csraw.StreamKills, csraw.StreamDamages, csraw.StreamWeaponFires, csraw.StreamFlashes,
+	csraw.StreamGrenadeThrows, csraw.StreamGrenadeDetonations, csraw.StreamBombActions,
+	csraw.StreamItemPickups, csraw.StreamPlayerSamples, csraw.StreamProjectileSamples,
+	csraw.StreamInventory, // absent before schema 2.5.0
+}
 
 // LoadCSRaw2 reads a .csraw2.tar archive and returns a DemoData ready for rendering.
 func LoadCSRaw2(path string) (*DemoData, error) {
@@ -189,79 +36,19 @@ func LoadCSRaw2(path string) (*DemoData, error) {
 	return raw2ToDemoData(m), nil
 }
 
-func readRaw2(r io.Reader) (*raw2Match, error) {
-	files := map[string][]byte{}
-	tr := tar.NewReader(r)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("tar: %w", err)
-		}
-		if files[h.Name], err = io.ReadAll(tr); err != nil {
-			return nil, fmt.Errorf("tar %s: %w", h.Name, err)
-		}
-	}
-	m := &raw2Match{}
-	if files["header.json"] == nil {
+// readRaw2 decodes the streams of raw2Streams. One the archive does not have is empty.
+func readRaw2(r io.Reader) (*csraw.Match, error) {
+	a, err := csraw.Open(r, raw2Streams...)
+	var version *csraw.VersionError
+	switch {
+	case errors.Is(err, csraw.ErrNoHeader):
 		return nil, errors.New("missing header.json")
+	case errors.As(err, &version):
+		return nil, fmt.Errorf("unsupported csraw version %d (expected %d)", version.Got, csraw.Version)
+	case err != nil:
+		return nil, err
 	}
-	if err := json.Unmarshal(files["header.json"], &m.header); err != nil {
-		return nil, fmt.Errorf("header.json: %w", err)
-	}
-	if m.header.Version != csraw2Version {
-		return nil, fmt.Errorf("unsupported csraw version %d (expected %d)", m.header.Version, csraw2Version)
-	}
-	var err error
-	read := func(e error) {
-		if err == nil {
-			err = e
-		}
-	}
-	read(readParquet(files, "kills", &m.kills))
-	read(readParquet(files, "damages", &m.damages))
-	read(readParquet(files, "weapon_fires", &m.fires))
-	read(readParquet(files, "flashes", &m.flashes))
-	read(readParquet(files, "grenade_throws", &m.throws))
-	read(readParquet(files, "grenade_detonations", &m.detonations))
-	read(readParquet(files, "bomb_actions", &m.bombs))
-	read(readParquet(files, "item_pickups", &m.pickups))
-	read(readParquet(files, "player_samples", &m.samples))
-	read(readParquet(files, "projectile_samples", &m.projectiles))
-	read(readParquet(files, "inventory", &m.items))
-	return m, err
-}
-
-// readParquet decodes <name>.parquet into out. A missing file leaves out empty.
-func readParquet[T any](files map[string][]byte, name string, out *[]T) (err error) {
-	// The library panics on a damaged file.
-	defer func() {
-		if e := recover(); e != nil {
-			err = fmt.Errorf("%s.parquet: %v", name, e)
-		}
-	}()
-	data := files[name+".parquet"]
-	if len(data) == 0 {
-		return nil
-	}
-	pr := parquet.NewGenericReader[T](bytes.NewReader(data))
-	defer pr.Close()
-	rows := make([]T, pr.NumRows())
-	n := 0
-	for n < len(rows) {
-		k, err := pr.Read(rows[n:])
-		n += k
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("%s.parquet: %w", name, err)
-		}
-	}
-	*out = rows[:n]
-	return nil
+	return a.Match()
 }
 
 // ── Conversion ───────────────────────────────────────────────────────────────
@@ -269,12 +56,12 @@ func readParquet[T any](files map[string][]byte, name string, out *[]T) (err err
 // raw2ToDemoData converts an archive to the viewer's DemoData. It goes through the
 // unified match, whose conversion does the filtering and clean-up, and adds what
 // that format does not carry: void rounds, wallbangs and damage.
-func raw2ToDemoData(m *raw2Match) *DemoData {
-	u := &csdemMatch{MapName: m.header.Map}
+func raw2ToDemoData(m *csraw.Match) *DemoData {
+	u := &csdemMatch{MapName: m.Header.Map}
 
 	idx := map[int]int{} // slot → player index
-	for i, p := range m.header.Players {
-		idx[p.Slot] = i
+	for i, p := range m.Header.Players {
+		idx[int(p.Slot)] = i
 		u.Players = append(u.Players, csdemPlayer{SteamID: p.SteamID, Name: p.Name})
 	}
 	pi := func(slot int) int {
@@ -289,16 +76,16 @@ func raw2ToDemoData(m *raw2Match) *DemoData {
 		}
 		return ""
 	}
-	weapon := func(wid uint8) string { return m.header.WeaponTable[strconv.Itoa(int(wid))] }
+	weapon := m.Header.Weapon
 
-	rounds := map[int]raw2Round{}
-	for i, r := range m.header.Rounds {
+	rounds := map[int]csraw.Round{}
+	for i, r := range m.Header.Rounds {
 		rounds[r.N] = r
 		w := map[string]int{"T": 2, "CT": 3}[r.Winner]
 		// A later round that ends with no more rounds on the scoreboard than this one
 		// replaces it (backup restored, match restarted), as in Parse.
 		void := false
-		for _, l := range m.header.Rounds[i+1:] {
+		for _, l := range m.Header.Rounds[i+1:] {
 			played := l.CTScoreAfter + l.TScoreAfter
 			void = void || (played > 0 && (l.Winner == "T" || l.Winner == "CT") &&
 				r.CTScoreAfter+r.TScoreAfter >= played)
@@ -311,7 +98,7 @@ func raw2ToDemoData(m *raw2Match) *DemoData {
 		return ok && int(tick) <= r.EndTick
 	}
 
-	for _, k := range m.kills {
+	for _, k := range m.Kills {
 		if !live(k.Round, k.Tick) {
 			continue
 		}
@@ -323,7 +110,7 @@ func raw2ToDemoData(m *raw2Match) *DemoData {
 			KX: int(k.KillerPosX), KY: int(k.KillerPosY), VX: int(k.VictimPosX), VY: int(k.VictimPosY),
 		})
 	}
-	for _, f := range m.flashes {
+	for _, f := range m.Flashes {
 		if live(f.Round, f.Tick) {
 			u.Flashes = append(u.Flashes, csdemFlash{
 				Tick: int(f.Tick), Round: int(f.Round),
@@ -333,7 +120,7 @@ func raw2ToDemoData(m *raw2Match) *DemoData {
 		}
 	}
 	lastShot := map[int]int32{}
-	for _, s := range m.fires {
+	for _, s := range m.WeaponFires {
 		i := pi(int(s.ShooterSlot))
 		last, seen := lastShot[i]
 		if i < 0 || !live(s.Round, s.Tick) || (seen && s.Tick >= last && s.Tick-last < SampleTicks) {
@@ -353,7 +140,7 @@ func raw2ToDemoData(m *raw2Match) *DemoData {
 	for i, r := range d.Rounds {
 		ri[r.Num] = i
 	}
-	for _, h := range m.damages {
+	for _, h := range m.Damages {
 		i, ok := ri[int(h.Round)]
 		a := pi(int(h.AttackerSlot))
 		if !ok || a < 0 || !live(h.Round, h.Tick) ||
@@ -372,9 +159,9 @@ type roundSlot struct {
 }
 
 // raw2Teams returns the side of each player in each round (1 = T, 2 = CT).
-func raw2Teams(m *raw2Match) map[roundSlot]uint8 {
+func raw2Teams(m *csraw.Match) map[roundSlot]uint8 {
 	out := map[roundSlot]uint8{}
-	for _, s := range m.samples {
+	for _, s := range m.PlayerSamples {
 		if s.Team == 1 || s.Team == 2 {
 			out[roundSlot{s.Round, s.PlayerSlot}] = s.Team
 		}
@@ -385,15 +172,15 @@ func raw2Teams(m *raw2Match) map[roundSlot]uint8 {
 // raw2Frames builds the position frames and, from who holds the bomb in them, its
 // drops and pickups. The archive has no rows for dead players; they keep the last
 // position they were seen at.
-func raw2Frames(m *raw2Match, u *csdemMatch, rounds map[int]raw2Round, pi func(int) int, weapon func(uint8) string) {
-	byRound := map[int][]raw2Sample{}
-	for _, s := range m.samples {
+func raw2Frames(m *csraw.Match, u *csdemMatch, rounds map[int]csraw.Round, pi func(int) int, weapon func(uint8) string) {
+	byRound := map[int][]csraw.PlayerSample{}
+	for _, s := range m.PlayerSamples {
 		if s.Team == 1 || s.Team == 2 {
 			byRound[int(s.Round)] = append(byRound[int(s.Round)], s)
 		}
 	}
 	deaths := map[roundSlot]int32{}
-	for _, k := range m.kills {
+	for _, k := range m.Kills {
 		// A player can die before the freeze time ends and still play the round.
 		if int(k.Tick) >= rounds[int(k.Round)].FreezeEndTick {
 			if _, ok := deaths[roundSlot{k.Round, k.VictimSlot}]; !ok {
@@ -403,20 +190,20 @@ func raw2Frames(m *raw2Match, u *csdemMatch, rounds map[int]raw2Round, pi func(i
 	}
 	util := newRaw2Utility(m, weapon)
 	flagged := false // the samples say who carries the bomb
-	for _, s := range m.samples {
-		if s.Flags&raw2FlagCarrier != 0 {
+	for _, s := range m.PlayerSamples {
+		if s.Flags&csraw.FlagIsBombCarrier != 0 {
 			flagged = true
 			break
 		}
 	}
-	bombPickups := map[int][]raw2Pickup{}
-	for _, p := range m.pickups {
+	bombPickups := map[int][]csraw.ItemPickup{}
+	for _, p := range m.ItemPickups {
 		if weapon(p.ItemID) == "C4" {
 			bombPickups[int(p.Round)] = append(bombPickups[int(p.Round)], p)
 		}
 	}
 
-	for _, hr := range m.header.Rounds {
+	for _, hr := range m.Header.Rounds {
 		r := rounds[hr.N]
 		ss := byRound[r.N]
 		if r.FreezeEndTick <= 0 || len(ss) == 0 {
@@ -424,7 +211,7 @@ func raw2Frames(m *raw2Match, u *csdemMatch, rounds map[int]raw2Round, pi func(i
 		}
 		sort.SliceStable(ss, func(i, j int) bool { return ss[i].Tick < ss[j].Tick })
 		var slots []uint8
-		cur := map[uint8]raw2Sample{}
+		cur := map[uint8]csraw.PlayerSample{}
 		for _, s := range ss {
 			if _, ok := cur[s.PlayerSlot]; !ok {
 				cur[s.PlayerSlot] = s
@@ -474,11 +261,11 @@ func raw2Frames(m *raw2Match, u *csdemMatch, rounds map[int]raw2Round, pi func(i
 					st.Utility = util.at(roundSlot{int16(r.N), slot}, tick)
 					if s.Armor > 0 {
 						st.Flags |= 8
-						if s.Flags&raw2FlagHelmet != 0 {
+						if s.Flags&csraw.FlagHasHelmet != 0 {
 							st.Flags |= 16
 						}
 					}
-					has := s.Flags&raw2FlagCarrier != 0
+					has := s.Flags&csraw.FlagIsBombCarrier != 0
 					if !flagged {
 						has = int(slot) == carrier
 					}
@@ -532,21 +319,21 @@ var raw2NadeKind = map[string]int{ // weapon name → index in the counts below
 	"Molotov": 3, "Incendiary Grenade": 3, "Decoy Grenade": 4,
 }
 
-func newRaw2Utility(m *raw2Match, weapon func(uint8) string) *raw2Utility {
+func newRaw2Utility(m *csraw.Match, weapon func(uint8) string) *raw2Utility {
 	type event struct {
 		tick, order int // order within a tick: pickup, throw, snapshot
 		kind, n     int
-		snap        []raw2Item
+		snap        []csraw.InventoryItem
 	}
 	evs := map[roundSlot][]event{}
-	for _, p := range m.pickups {
+	for _, p := range m.ItemPickups {
 		if k, ok := raw2NadeKind[weapon(p.ItemID)]; ok {
 			key := roundSlot{p.Round, p.PlayerSlot}
 			evs[key] = append(evs[key], event{tick: int(p.Tick), kind: k, n: 1})
 		}
 	}
 	throwKind := map[uint8]int{1: 0, 2: 2, 3: 1, 4: 3, 5: 4}
-	for _, t := range m.throws {
+	for _, t := range m.GrenadeThrows {
 		if k, ok := throwKind[t.GrenadeType]; ok {
 			key := roundSlot{t.Round, t.ThrowerSlot}
 			evs[key] = append(evs[key], event{tick: int(t.Tick), order: 1, kind: k, n: -1})
@@ -556,8 +343,8 @@ func newRaw2Utility(m *raw2Match, weapon func(uint8) string) *raw2Utility {
 		roundSlot
 		tick int32
 	}
-	snaps := map[snapKey][]raw2Item{}
-	for _, it := range m.items {
+	snaps := map[snapKey][]csraw.InventoryItem{}
+	for _, it := range m.Inventory {
 		if it.Reason == 1 || it.Reason == 2 {
 			k := snapKey{roundSlot{it.Round, it.PlayerSlot}, it.Tick}
 			snaps[k] = append(snaps[k], it)
@@ -569,14 +356,14 @@ func newRaw2Utility(m *raw2Match, weapon func(uint8) string) *raw2Utility {
 
 	team := raw2Teams(m)
 	died := map[roundSlot]bool{}
-	for _, k := range m.kills {
+	for _, k := range m.Kills {
 		died[roundSlot{k.Round, k.VictimSlot}] = true
 	}
 	u := &raw2Utility{steps: map[roundSlot][]raw2UtilStep{}}
-	for _, p := range m.header.Players {
+	for _, p := range m.Header.Players {
 		var have [5]int
 		prev := roundSlot{-1, uint8(p.Slot)}
-		for _, r := range m.header.Rounds {
+		for _, r := range m.Header.Rounds {
 			key := roundSlot{int16(r.N), uint8(p.Slot)}
 			// Nothing is kept after a death or when the teams swap sides.
 			if died[prev] || team[prev] != team[key] {
@@ -624,25 +411,25 @@ func (u *raw2Utility) at(k roundSlot, tick int) int {
 // raw2Grenades fills the grenade effects and throw arcs. Fires carry no projectile
 // id in the detonation stream, so each is tied to the molotov in flight that ended
 // closest to it.
-func raw2Grenades(m *raw2Match, u *csdemMatch, live func(int16, int32) bool, team map[roundSlot]uint8, pi func(int) int) {
-	path := map[uint32][]raw2Projectile{}
-	for _, p := range m.projectiles {
+func raw2Grenades(m *csraw.Match, u *csdemMatch, live func(int16, int32) bool, team map[roundSlot]uint8, pi func(int) int) {
+	path := map[uint32][]csraw.ProjectileSample{}
+	for _, p := range m.ProjectileSamples {
 		if p.Kind == 0 {
 			path[p.ProjectileID] = append(path[p.ProjectileID], p)
 		}
 	}
-	throws := map[uint32]raw2Throw{}
-	for _, t := range m.throws {
+	throws := map[uint32]csraw.GrenadeThrow{}
+	for _, t := range m.GrenadeThrows {
 		throws[t.ProjectileID] = t
 	}
 
-	ended := map[uint32]raw2Detonation{} // projectile → its first detonation
-	for _, g := range m.detonations {
+	ended := map[uint32]csraw.GrenadeDetonate{} // projectile → its first detonation
+	for _, g := range m.GrenadeDetonations {
 		pid := g.ProjectileID
 		if g.GrenadeType == 4 && pid == 0 {
 			const maxTicks = 32
 			bestD := molotovTrailDist*molotovTrailDist + 1
-			for _, t := range m.throws {
+			for _, t := range m.GrenadeThrows {
 				ps := path[t.ProjectileID]
 				if _, used := ended[t.ProjectileID]; used || t.GrenadeType != 4 || t.Round != g.Round || len(ps) == 0 {
 					continue
@@ -687,7 +474,7 @@ func raw2Grenades(m *raw2Match, u *csdemMatch, live func(int16, int32) bool, tea
 		u.Grenades = append(u.Grenades, o)
 	}
 
-	for _, t := range m.throws {
+	for _, t := range m.GrenadeThrows {
 		gt := map[uint8]int{1: 0, 2: 1, 3: 2, 4: 3}
 		typ, ok := gt[t.GrenadeType]
 		if !ok || !live(t.Round, t.Tick) {
@@ -750,9 +537,9 @@ func thinPoints(pts [][3]int, n int) [][3]int {
 
 // raw2Bombs adds the plant, defuse and explosion events, which stay at the spot of
 // the plant, and puts each round's bomb events in tick order.
-func raw2Bombs(m *raw2Match, u *csdemMatch, live func(int16, int32) bool) {
+func raw2Bombs(m *csraw.Match, u *csdemMatch, live func(int16, int32) bool) {
 	x, y, site := 0, 0, ""
-	for _, b := range m.bombs {
+	for _, b := range m.BombActions {
 		if !live(b.Round, b.Tick) || b.Action < 1 || b.Action > 5 {
 			continue
 		}
