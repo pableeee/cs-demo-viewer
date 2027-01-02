@@ -64,8 +64,8 @@ All notable changes to `cs-demo-viewer`. Dates are commit dates.
 
 ### Changed
 - `.csraw2.tar` archives are read with the `csraw` module instead of a reader of the
-  viewer's own. The generated page is the same; building now needs a `csraw` checkout next
-  to this repository. (2026-12-31)
+  viewer's own. The generated page is the same, and `go build` downloads the module.
+  (2026-12-31)
 - **C4 timer** — shown beside the round timer instead of under it, so the header, and with it
   the map, keeps its size when the bomb is planted. (2026-12-25)
 - The outline of a player dot is now in the side color, over a thin dark edge, instead of

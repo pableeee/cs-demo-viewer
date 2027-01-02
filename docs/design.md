@@ -18,7 +18,7 @@ The pipeline has three stages:
 
 ### Stage 1: Parsing (`internal/demo/parser.go`)
 
-Uses `demoinfocs-golang v4` (event-driven model). The parser registers handlers
+Uses `demoinfocs-golang v5` (event-driven model). The parser registers handlers
 for each relevant event type and drives them with a `ParseNextFrame()` loop.
 
 **Key state variables:**
@@ -32,7 +32,7 @@ for each relevant event type and drives them with a `ParseNextFrame()` loop.
 | `freezeEndTick int` | Tick when buy/freeze time ended; no frames sampled before this |
 | `lastSampledTick int` | Last tick at which a frame was captured (deduplication guard) |
 | `lastShot map[int]int` | playerIdx → last WeaponFire tick (shot deduplication) |
-| `roundVicDmg map[int]map[int]int` | attIdx → vicIdx → accumulated HP damage this round |
+| `roundVicDmg map[int]map[int]int` | attIdx → vicIdx → accumulated HP damage this round. Filled but no longer part of the output |
 | `pendingThrows map[int64]throwInfo` | grenade uniqueID → throw tick, thrower, thrower's team and round (for trajectory recording) |
 | `bombX, bombY int` | Last known bomb world position |
 | `bombSite string` | Last known bomb site ("A", "B", or "") |
@@ -44,7 +44,7 @@ for each relevant event type and drives them with a `ParseNextFrame()` loop.
 | `RoundStart` | Create new `cur`, reset per-round state |
 | `RoundFreezetimeEnd` | Set `freezeEndTick`, store in `cur.FreezeEnd` |
 | `RoundEnd` | Set winner, mark the stored rounds this one replaces as `void`, capture final frame, drop repeated flashes, clean the blind events and fix their throwers, append round if ≥5 frames |
-| `Kill` | Append kill with per-round damage from `roundVicDmg`, update match stats |
+| `Kill` | Append kill with the assist and its flags (no-scope, through smoke, blind attacker, wallbang), update match stats |
 | `PlayerHurt` | Accumulate `roundVicDmg`, append to `cur.Dmg`, accumulate match DMG stat |
 | `BombPlantBegin` | Action 0: record player position as bomb position, site from event |
 | `BombPlanted` | Action 1: update bomb position from player |
@@ -162,19 +162,20 @@ scoreboard after each round, with the rule used for `.dem`).
 
 ### Stage 2: HTML Generation (`internal/viewer/viewer.go`)
 
-Marshals `DemoData` to JSON and injects it into the template via a literal string
-replacement of the `/*INJECT_DATA*/` placeholder. Radar PNGs are base64-encoded
+Marshals `DemoData` to JSON, compresses it with gzip, encodes it as base64 and injects it into
+the template via a literal string replacement of the `/*INJECT_DATA*/` placeholder. The page
+decompresses it when it loads. Radar PNGs are base64-encoded
 and inlined as `data:image/png;base64,...` URIs.
 
 ```go
-html := strings.Replace(templateHTML, "/*INJECT_DATA*/", string(jsonBytes), 1)
+html := strings.Replace(templateHTML, "/*INJECT_DATA*/", b64, 1)
 ```
 
 The HTML template is compiled into the binary at build time via `//go:embed`.
 
 ### Stage 3: JS Renderer (`internal/viewer/template.html`)
 
-Single-file HTML/JS, ~750 lines. All rendering is on a `<canvas>` element using
+Single-file HTML/JS. All rendering is on a `<canvas>` element using
 the 2D Canvas API. No external libraries.
 
 ---
@@ -230,6 +231,7 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
   "swap": true,
   "knife": true,
   "void": true,
+  "no":   5,
   "fe":   12288,
   "frames":   [ ... ],
   "kills":    [ ... ],
@@ -252,6 +254,7 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
 - `void`: present and `true` for a round that is not part of the match result: half the players
   or fewer (restart, broken recording) or, with `.dem` input, taken back by the game and played
   again. The viewer neither numbers it nor shows its winner in the round strip
+- `no`: the number to show, present only on a page made with `-round`
 - `fe`: freeze-end tick; used for round-elapsed-time display and frame sampling start
 - `flashes`: the players blinded by a flashbang in this round (see `Blind`), in tick order.
   Omitted when there are none; the viewer reads a missing list as nobody blinded, so HTML
@@ -260,24 +263,27 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
 ### `Frame`
 
 ```json
-{ "tick": 13056, "p": [ [2, 0, 87, 512, -340, 64, 180], ... ] }
+{ "tick": 13056, "p": [ [2, 8, 87, 512, -340, 64, 180, "AK-47", 5, 2300], ... ] }
 ```
 
-### `PlayerState` — compact 7-element array
+### `PlayerState` — compact 10-element array
 
 ```
-[idx, flags, hp, x, y, z, yaw]
+[idx, flags, hp, x, y, z, yaw, weapon, utility, money]
 ```
 
 | Field | Type | Description |
 |---|---|---|
 | `idx` | int | Index into `players` array |
-| `flags` | int | Bitmask: bit 0 = dead, bit 1 = T-side, bit 2 = bomb carrier |
+| `flags` | int | Bitmask: bit 0 = dead, bit 1 = T-side, bit 2 = bomb carrier, bit 3 = kevlar, bit 4 = helmet |
 | `hp` | int | Current health (0–100) |
 | `x`, `y`, `z` | int | World coordinates (rounded to nearest integer) |
 | `yaw` | int | View direction in degrees (0–360) |
+| `weapon` | string | Name of the weapon in hand |
+| `utility` | int | Grenades carried: bit 0 = smoke, bit 1 = HE, bits 2–3 = number of flashbangs (0–2), bit 4 = molotov / incendiary, bit 5 = decoy |
+| `money` | int | Money in USD |
 
-**Flags combinations:**
+**Flags combinations** (without the armor bits):
 - `0` = CT + alive
 - `1` = CT + dead
 - `2` = T + alive
@@ -285,10 +291,10 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
 - `4` = CT + alive + bomb carrier
 - `6` = T + alive + bomb carrier
 
-### `Kill` — compact 10-element array
+### `Kill` — compact 15-element array
 
 ```
-[tick, atkIdx, vicIdx, weapon, hs, atkX, atkY, vicX, vicY, dmg]
+[tick, atkIdx, vicIdx, weapon, hs, atkX, atkY, vicX, vicY, assisterIdx, flashAssist, noScope, throughSmoke, attackerBlind, wallbang]
 ```
 
 | Field | Description |
@@ -300,7 +306,8 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
 | `hs` | 1 = headshot, 0 = body |
 | `atkX/Y` | Attacker world position at kill time |
 | `vicX/Y` | Victim world position at kill time |
-| `dmg` | Total HP damage attacker dealt to victim this round (from `PlayerHurt` accumulation) |
+| `assisterIdx` | Assister's index in `players`, `-1` without an assist |
+| `flashAssist`, `noScope`, `throughSmoke`, `attackerBlind`, `wallbang` | 1 or 0 |
 
 ### `BombAction` — compact 5-element array
 
@@ -321,11 +328,13 @@ Parallel to the `players` array. `r` = rounds played, used to compute ADR.
 Position (`x`, `y`) is the last known bomb world position.
 `site` is `"A"`, `"B"`, or `""` (not applicable for drop/pickup events).
 
-### `Grenade` — compact 5-element array
+### `Grenade` — compact 6-element array
 
 ```
-[startTick, endTick, type, x, y]
+[startTick, endTick, type, x, y, throwerIdx]
 ```
+
+`throwerIdx` is `-1` when the thrower is unknown.
 
 | `type` | Grenade | Duration |
 |---|---|---|
@@ -348,17 +357,17 @@ display duration.
 Shots are deduplicated: at most one per player per `SampleTicks` (16 tick) window.
 Used to drive the muzzle-flash ring on firing players.
 
-### `GrenadeTrail` — compact 4-element array
+### `GrenadeTrail` — compact 5-element array
 
 ```
-[startTick, endTick, type, [[tickOffset, x, y], ...]]
+[startTick, endTick, type, throwerIdx, [[tickOffset, x, y], ...]]
 ```
 
 - `startTick`: tick of `GrenadeProjectileThrow`
 - `endTick`: tick of `GrenadeProjectileDestroy` (when nade hits/explodes)
 - `type`: same constants as `Grenade` (4/5 for CT/T smokes)
 - Points: up to 80 `[tickOffset, worldX, worldY]` triples, subsampled from
-  `Trajectory2`. `tickOffset` is `time.Duration.Seconds() * 64` — elapsed ticks
+  `Trajectory`. `tickOffset` is `time.Duration.Seconds() * 64` — elapsed ticks
   from throw, not absolute game ticks.
 
 ### `Blind` — compact 4-element array
@@ -788,11 +797,7 @@ durations closely enough for practical use.
 (e.g. SMGs) may show fewer flash rings than actual shots, but this prevents the
 `shots` array from bloating with hundreds of entries per burst.
 
-**Damage in kills is total round damage, not final-shot damage.** `Kill.DMG` is the
-sum of all `PlayerHurt` events from that attacker to that victim during the round.
-This better reflects "how much work did they put in" than final-bullet damage alone.
-
-**Grenade trajectory uses `Trajectory2[i].Time`**, a `time.Duration` field recording
+**Grenade trajectory uses `Trajectory[i].Time`**, a `time.Duration` field recording
 elapsed real time from throw. Converting to ticks: `tickOffset = Time.Seconds() * 64`.
 This is accurate for 64-tick demos; POV demos may behave differently.
 

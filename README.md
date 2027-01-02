@@ -9,7 +9,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ```sh
 cd cs-demo-viewer
-go build -o demoview ./cmd/demoview/
+go build -o demoview ./cmd/demoview/    # or: make install, to put it in ~/go/bin
 ```
 
 Requires Go 1.24+.
@@ -31,9 +31,37 @@ downloads like any other.
 
 # A page with a single round, by its number in the viewer (about 1 MB)
 ./demoview -round 18 -o /tmp/round18.html match.csraw2.tar
+
+# Every demo and archive of a directory (not its subdirectories)
+./demoview -dir ~/demos/event/ -o ~/replays/
 ```
 
 Flags must come **before** the positional argument (standard Go `flag` behavior).
+
+| Flag | Default | Description |
+|---|---|---|
+| `-o` | next to the input | Output file; with `-dir`, the output directory |
+| `-round` | all rounds | Keep only this round, by its number in the viewer. Not with `-dir` |
+| `-dir` | | Process every input file of a directory. Two files with the same date and map get different names |
+
+With `-dir` the pages are named `<date>_<map>.html`, where the date is the modification time
+of the input file.
+
+### Input files
+
+| File | Made by | Notes |
+|---|---|---|
+| `.dem` | the game, or a demo download | The recording itself |
+| `.csraw2.tar` | `convert` of [go-cs-metrics](https://github.com/pableeee/go-cs-metrics) | Much smaller and faster to read; the replay is the same. Archives of every schema version work |
+| `.csdem.gz` | go-cs-metrics before May 2026 | Still read, no longer written |
+
+Archives older than schema 2.5.0 do not record who carries the bomb or what is in each
+inventory. The viewer works both out, and can miss an item dropped for a teammate. Converting
+the `.dem` again fixes that: see
+[Upgrading old archives](https://github.com/pableeee/go-cs-metrics/blob/master/docs/upgrading-archives.md).
+
+A page is finished once written. To get the features of a newer `demoview`, make it again
+from the demo or the archive.
 
 ## Supported Maps
 
@@ -257,7 +285,7 @@ level that is not shown are dimmed.
 ### Kill Feed (top-right)
 
 Shows the last 8 events in the round:
-- **Kills**: `Attacker → [HS] Weapon → Victim` with total damage dealt
+- **Kills**: attacker, assister, weapon and victim, with icons for headshot, no-scope, through smoke, blind attacker, wallbang and flash assist
 - **Bomb events**: plant, defuse, explode, drop, pickup
 - **Grenade events**: smoke, flash, HE, molotov detonations
 - Each entry shows a round timestamp (e.g. `0:47`)
@@ -276,7 +304,7 @@ Small colored marks on the scrubber bar indicate kill events — useful for quic
 
 A single `.html` file, typically 2–5 MB. Everything is embedded:
 - Map radar PNG(s) as base64 data URIs
-- All demo data as a JSON blob injected into the `<script>` tag
+- All demo data as JSON, compressed with gzip and encoded as base64, inside the `<script>` tag
 - No external requests at runtime
 
 Each round carries, besides its frames, kills, bomb events, grenades, shots and throw arcs,
