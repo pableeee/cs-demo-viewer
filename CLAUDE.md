@@ -22,6 +22,7 @@ there, never here.
 ./demoview match.csdem.gz                # also accepts .csdem.gz (converted demos)
 ./demoview match.csraw2.tar              # and .csraw2.tar (current converted format)
 ./demoview -round 18 -o r18.html match.dem  # only that round, by its number in the viewer
+./demoview -dir ~/demos/event/ -o ~/replays/  # every input file of a directory
 ./demoview -o /path/to/output.html match.dem
 ./demoview -o /path/to/output.html match.csdem.gz
 ```
@@ -30,7 +31,7 @@ Flags must come **before** the positional argument (Go standard flag behavior).
 
 ## Output
 
-A single `.html` file with everything embedded (map radar PNG as base64, demo data as JSON).
+A single `.html` file with everything embedded (map radar PNG as base64, demo data as gzipped JSON in base64).
 Open in any modern browser — no server required.
 
 ## Supported maps
